@@ -14,7 +14,7 @@
 
 ### 🛠️ 問題修正
 
-* **chat:** ????????????? ([b86a759](https://github.com/NickYCLin/lattice-term/commit/b86a7596277fdc347cd9c4881ab3d128be2a210d))
+* **chat:** 修正內建瀏覽器自動更新預覽時干擾操作的問題 ([b86a759](https://github.com/NickYCLin/lattice-term/commit/b86a7596277fdc347cd9c4881ab3d128be2a210d))
 
 ## [2026.11.27](https://github.com/NickYCLin/lattice-term/compare/v2026.11.26...v2026.11.27) (2026-11-26)
 
