@@ -4,6 +4,14 @@
 
 ---
 
+## [2026.12.1](https://github.com/NickYCLin/lattice-term/compare/v2026.11.28...v2026.12.1) (2026-11-30)
+
+
+### 🛠️ 問題修正
+
+* 補正 2026.11.28 更新日誌 ([78ce61d](https://github.com/NickYCLin/lattice-term/commit/78ce61db345acd062a757554cb84321d611c41e4))
+* 讓 Codex 回合完成後續送桌面佇列 ([838bb4d](https://github.com/NickYCLin/lattice-term/commit/838bb4d15f837a9744cb8809818ae26e56436c18))
+
 ## [2026.11.28](https://github.com/NickYCLin/lattice-term/compare/v2026.11.27...v2026.11.28) (2026-11-27)
 
 
