@@ -3160,29 +3160,53 @@ impl AgentRegistry {
     /// enough to release a stale turn lock and a stale heuristic "working"
     /// guess. Human drafts, approvals and an actually open turn stay blocked.
     fn refresh_completed_turn_from_rollout(&self, session_id: &str) -> bool {
+        self.reconcile_completed_turn_from_rollout(session_id, false)
+    }
+
+    fn reconcile_completed_turn_from_rollout(
+        &self,
+        session_id: &str,
+        dispatch_queue: bool,
+    ) -> bool {
         let Ok(entry) = self.get(session_id) else {
             return false;
         };
         if !entry.terminal_turn_started.load(Ordering::Acquire) {
             return false;
         }
-        let Ok(input) = entry.input.try_lock() else {
+        let Ok(mut input) = entry.input.try_lock() else {
             return false;
         };
         if input.desktop_busy() || input.startup_seed_pending {
             return false;
         }
+        let queued = {
+            let Ok(queue) = entry.queued_prompts.lock() else {
+                return false;
+            };
+            if queue.front().is_some_and(|prompt| {
+                !dispatch_queue
+                    || prompt.mcp_grant_epoch.is_some()
+                    || prompt.delivery_error.is_some()
+            }) {
+                return false;
+            }
+            !queue.is_empty()
+        };
+        let queue_sink = match queued {
+            true if queue_hold(self, session_id).is_none() => {
+                let Some(sink) = entry.state_sink.upgrade() else {
+                    return false;
+                };
+                Some(sink)
+            }
+            true => return false,
+            false => None,
+        };
         let Ok(mut summary) = entry.summary.lock() else {
             return false;
         };
         if self.approvals.current(session_id).is_some() {
-            return false;
-        }
-        if entry
-            .queued_prompts
-            .lock()
-            .is_ok_and(|queue| !queue.is_empty())
-        {
             return false;
         }
         let settle_heuristic_working = summary.state == AgentLifecycle::Working
@@ -3200,6 +3224,13 @@ impl AgentRegistry {
             return false;
         };
         if !complete {
+            return false;
+        }
+        if queued
+            && (summary.writer_released
+                || entry.stopping.load(Ordering::Acquire)
+                || !settled_codex_queue_receipt(&entry))
+        {
             return false;
         }
         if settle_heuristic_working {
@@ -3224,14 +3255,16 @@ impl AgentRegistry {
                 );
             }
         }
-        drop(input);
+        if let Some(sink) = queue_sink {
+            deliver_next_queued_locked(sink.as_ref(), self, session_id, &entry, &mut input);
+        }
         true
     }
 
     /// Same authority and event stream for the sidebar, tabs and chat header;
     /// this runs without requiring a focused view or an MCP state request.
     fn refresh_observed_lifecycle(&self, session_id: &str) {
-        self.refresh_completed_turn_from_rollout(session_id);
+        self.reconcile_completed_turn_from_rollout(session_id, true);
         if self.settle_silent_working(session_id) {
             if let Ok(entry) = self.get(session_id) {
                 if let Some(sink) = entry.state_sink.upgrade() {
@@ -9748,6 +9781,9 @@ fn record_sent_input(
     };
     if submission == PromptSubmission::Text {
         mark_terminal_turn_started(entry);
+        if let Ok(mut started_at) = entry.terminal_turn_started_at.lock() {
+            *started_at = Some(Instant::now());
+        }
     }
     if registry.mark_working_from_input(session_id, submission) {
         mark_terminal_turn_started(entry);
@@ -10130,6 +10166,7 @@ struct TurnReceiptCache {
     modified: Option<SystemTime>,
     len: u64,
     complete: bool,
+    recorded_at: Option<SystemTime>,
 }
 
 fn mark_terminal_turn_started(entry: &AgentSessionEntry) {
@@ -10187,10 +10224,36 @@ fn cached_native_turn_complete(
             modified: metadata.modified().ok(),
             len: metadata.len(),
             complete: receipt.complete,
+            recorded_at: receipt.recorded_at,
             fingerprint: receipt.fingerprint,
         });
     }
     Some(receipt.complete && !receipt_already_reconciled(entry, &path, receipt.fingerprint))
+}
+
+fn settled_codex_queue_receipt(entry: &AgentSessionEntry) -> bool {
+    let started_at = entry
+        .terminal_turn_started_at
+        .lock()
+        .ok()
+        .and_then(|started_at| *started_at)
+        .and_then(|started_at| SystemTime::now().checked_sub(started_at.elapsed()));
+    let recorded_at = entry
+        .turn_receipt_cache
+        .lock()
+        .ok()
+        .and_then(|cache| cache.as_ref()?.recorded_at);
+    started_at
+        .zip(recorded_at)
+        .is_some_and(|(start, end)| start < end)
+        && entry
+            .last_output_at
+            .lock()
+            .is_ok_and(|at| at.elapsed() >= prompt_screen::QUIET)
+        && entry
+            .prompt_screen
+            .lock()
+            .is_ok_and(|screen| screen.blocker("codex", Instant::now()).is_none())
 }
 
 fn receipt_already_reconciled(entry: &AgentSessionEntry, path: &Path, fingerprint: u64) -> bool {
@@ -10576,8 +10639,8 @@ fn clear_queue_locked(
 
 /// Hands the next waiting prompt to a session whose turn just ended.
 ///
-/// Called only from the one place an integration state change is published,
-/// so a heuristic guess can never trigger a delivery.
+/// Integration readiness is required unless a watchdog has separately
+/// verified the native Codex receipt and a settled empty composer.
 fn deliver_next_queued(sink: &dyn AgentSink, registry: &AgentRegistry, session_id: &str) {
     let Ok(entry) = registry.get(session_id) else {
         return;
@@ -10598,11 +10661,21 @@ fn deliver_next_queued(sink: &dyn AgentSink, registry: &AgentRegistry, session_i
     if queue_hold(registry, session_id).is_some() {
         return;
     }
+    deliver_next_queued_locked(sink, registry, session_id, &entry, &mut input);
+}
+
+fn deliver_next_queued_locked(
+    sink: &dyn AgentSink,
+    registry: &AgentRegistry,
+    session_id: &str,
+    entry: &AgentSessionEntry,
+    input: &mut AgentInputControl,
+) {
     let next = {
         let Ok(mut queue) = entry.queued_prompts.lock() else {
             return;
         };
-        queue.retain(|prompt| prompt_grant_matches(&entry, prompt.mcp_grant_epoch));
+        queue.retain(|prompt| prompt_grant_matches(entry, prompt.mcp_grant_epoch));
         if queue
             .front()
             .is_some_and(|prompt| prompt.delivery_error.is_some())
@@ -10623,7 +10696,7 @@ fn deliver_next_queued(sink: &dyn AgentSink, registry: &AgentRegistry, session_i
     sink.queue(session_id, depth);
     let is_mcp = prompt.mcp_grant_epoch.is_some();
     let retained = (!is_mcp).then(|| prompt.clone());
-    if let Err(error) = send_queued_prompt_locked(sink, registry, session_id, prompt, &mut input) {
+    if let Err(error) = send_queued_prompt_locked(sink, registry, session_id, prompt, input) {
         if let Some(mut retained) = retained {
             retained.delivery_error = Some(error.clone());
             if let Ok(mut queue) = entry.queued_prompts.lock() {

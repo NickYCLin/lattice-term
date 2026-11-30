@@ -8,6 +8,7 @@ const TAIL_CHUNK: usize = 64 * 1024;
 #[derive(Clone, Copy)]
 pub(crate) struct CodexTurnReceipt {
     pub complete: bool,
+    pub recorded_at: Option<std::time::SystemTime>,
     /// Identity only: never retain or transmit the original event contents.
     pub fingerprint: u64,
 }
@@ -82,6 +83,10 @@ fn last_codex_task_receipt(path: &Path) -> std::io::Result<Option<CodexTurnRecei
             line.hash(&mut hash);
             return Ok(Some(CodexTurnReceipt {
                 complete,
+                recorded_at: value["timestamp"]
+                    .as_str()
+                    .and_then(|timestamp| chrono::DateTime::parse_from_rfc3339(timestamp).ok())
+                    .map(std::time::SystemTime::from),
                 fingerprint: hash.finish(),
             }));
         }

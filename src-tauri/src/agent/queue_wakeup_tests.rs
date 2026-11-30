@@ -166,6 +166,85 @@ fn repeated_official_readiness_wakes_a_previously_blocked_queue() {
 }
 
 #[test]
+fn watchdog_dispatches_desktop_queue_only_after_a_fresh_codex_receipt_and_empty_prompt() {
+    for case in ["ready", "older-receipt", "draft", "unknown-screen", "mcp"] {
+        let fixture = QueueFixture::new();
+        let entry = fixture.registry.get(&fixture.id).unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let sessions = profile.path().join("sessions");
+        std::fs::create_dir(&sessions).unwrap();
+        const NATIVE_ID: &str = "00000000-0000-4000-8000-000000000001";
+        {
+            let mut summary = entry.summary.lock().unwrap();
+            summary.definition_id = "codex".into();
+            summary.profile_config_path = Some(profile.path().display().to_string());
+            summary.working_directory = "/synthetic".into();
+            summary.captured_session_id = Some(NATIVE_ID.into());
+            summary.state = AgentLifecycle::Working;
+            summary.state_source = AgentStateSource::Heuristic;
+        }
+        mark_terminal_turn_started(&entry);
+        *entry.terminal_turn_started_at.lock().unwrap() =
+            Some(Instant::now() - Duration::from_secs(1));
+        fixture.enqueue();
+        if case == "ready" {
+            assert_eq!(
+                enqueue(
+                    fixture.sink.as_ref(),
+                    &fixture.registry,
+                    &fixture.id,
+                    &encode(b"wait-for-next-turn\r"),
+                )
+                .unwrap(),
+                2,
+            );
+            fixture.registry.update_state(
+                &fixture.id,
+                AgentLifecycle::Done,
+                AgentStateSource::Heuristic,
+            );
+        }
+        let timestamp = if case == "older-receipt" {
+            chrono::Utc::now() - chrono::Duration::seconds(10)
+        } else {
+            chrono::Utc::now()
+        };
+        let meta = serde_json::json!({
+            "type":"session_meta","payload":{"id":NATIVE_ID,"cwd":"/synthetic","source":"cli"}
+        });
+        let complete = serde_json::json!({
+            "timestamp":timestamp.to_rfc3339(),
+            "type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}
+        });
+        std::fs::write(
+            sessions.join(format!("rollout-{NATIVE_ID}.jsonl")),
+            format!("{meta}\n{complete}\n"),
+        )
+        .unwrap();
+        if case != "unknown-screen" {
+            fixture.registry.record_output(
+                &fixture.id,
+                "\x1b[2J\x1b[H\x1b[?2004h\x1b[?25h› ".as_bytes(),
+            ).unwrap();
+            entry.prompt_screen.lock().unwrap().settle_for_test();
+        }
+        *entry.last_output_at.lock().unwrap() = Instant::now() - prompt_screen::QUIET;
+        if case == "draft" {
+            entry.input.lock().unwrap().desktop_editing = true;
+        }
+        if case == "mcp" {
+            entry.queued_prompts.lock().unwrap().front_mut().unwrap().mcp_grant_epoch = Some(1);
+        }
+        assert!(!fixture.registry.refresh_completed_turn_from_rollout(&fixture.id));
+        fixture.registry.refresh_observed_lifecycle(&fixture.id);
+        fixture.registry.refresh_observed_lifecycle(&fixture.id);
+        assert_eq!(fixture.depth(), 1, "{case}");
+        let writes = fixture.writes.lock().unwrap();
+        assert_eq!(writes.as_slice(), if case == "ready" { &b"queued-next\r"[..] } else { &[] }, "{case}");
+    }
+}
+
+#[test]
 fn finishing_a_reply_requires_official_readiness() {
     for (state, source) in [
         (AgentLifecycle::Idle, AgentStateSource::Heuristic),
