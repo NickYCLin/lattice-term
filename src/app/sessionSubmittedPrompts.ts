@@ -6,6 +6,7 @@ export interface SessionSubmittedPrompt {
   text: string;
   occurrence: number;
   seenRecords: ReadonlySet<string>;
+  dismissed?: boolean;
 }
 
 const empty: SessionSubmittedPrompt[] = [];
@@ -44,6 +45,13 @@ function submissionBaseline(text: string, messages: SessionConversationMessage[]
 
 export function sessionSubmittedPrompts(sessionId: string): SessionSubmittedPrompt[] {
   return receipts.get(sessionId) ?? empty;
+}
+
+export function dismissSessionSubmission(sessionId: string, id: number) {
+  const pending = sessionSubmittedPrompts(sessionId);
+  if (pending.some(prompt => prompt.id === id && !prompt.dismissed)) {
+    update(sessionId, pending.map(prompt => prompt.id === id ? { ...prompt, dismissed: true } : prompt));
+  }
 }
 
 export function subscribeSessionSubmissions(listener: () => void): () => void {
@@ -101,6 +109,6 @@ export function sessionSubmissionsNotQueued(submitted: SessionSubmittedPrompt[],
   return submitted.filter((prompt, index) => {
     const remaining = submitted.slice(index).filter(candidate => normalize(candidate.text) === normalize(prompt.text)).length;
     const queuedCount = queued.filter(candidate => normalize(candidate.text) === normalize(prompt.text)).length;
-    return remaining > queuedCount;
+    return !prompt.dismissed && remaining > queuedCount;
   });
 }

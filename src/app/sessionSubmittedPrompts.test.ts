@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordSessionSubmission, reconcileSessionSubmissions, replaceSessionSubmission, sessionSubmittedPrompts, sessionSubmissionsNotQueued } from "./sessionSubmittedPrompts";
+import { dismissSessionSubmission, recordSessionSubmission, reconcileSessionSubmissions, replaceSessionSubmission, sessionSubmittedPrompts, sessionSubmissionsNotQueued } from "./sessionSubmittedPrompts";
 
 const user = (text: string) => ({ role: "user" as const, text });
 
@@ -50,6 +50,19 @@ describe("session submission receipts", () => {
     const pending = sessionSubmittedPrompts("receipt-dispatch");
     expect(sessionSubmissionsNotQueued(pending, [{ text: "same" }])).toEqual([pending[0]]);
     reconcileSessionSubmissions("receipt-dispatch", [user("same"), user("same")]);
+  });
+
+  it("hides a receipt without losing its place in reconciliation for identical messages", () => {
+    const session = "receipt-dismiss";
+    recordSessionSubmission(session, "same", []);
+    recordSessionSubmission(session, "same", []);
+    const [first, second] = sessionSubmittedPrompts(session);
+    dismissSessionSubmission(session, first.id);
+    expect(sessionSubmissionsNotQueued(sessionSubmittedPrompts(session), [])).toEqual([second]);
+    reconcileSessionSubmissions(session, [{ ...user("same"), nativeMessageId: "first" }]);
+    expect(sessionSubmittedPrompts(session).map(prompt => prompt.id)).toEqual([second.id]);
+    reconcileSessionSubmissions(session, [{ ...user("same"), nativeMessageId: "second" }]);
+    expect(sessionSubmittedPrompts(session)).toEqual([]);
   });
 
   it("reconciles an edit against the new text without matching its older history", () => {

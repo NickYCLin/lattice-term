@@ -6,6 +6,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { fakeAgentApi, fakeSession } from "../../app/testFixtures/agentApis";
+import { recordSessionSubmission, reconcileSessionSubmissions } from "../../app/sessionSubmittedPrompts";
 import { I18nProvider } from "../../i18n";
 import { SessionConversationPane } from "./SessionConversationPane";
 
@@ -18,6 +19,18 @@ function render(overrides: Parameters<typeof fakeSession>[0] = {}) {
 }
 
 describe("SessionConversationPane composer", () => {
+  it("offers a receipt-only dismissal for an accepted message", () => {
+    const sessionId = "render-pending-receipt";
+    recordSessionSubmission(sessionId, "測試訊息", []);
+    try {
+      const html = render({ sessionId });
+      expect(html).toContain("已受理，等待原生對話紀錄更新");
+      expect(html).toContain('aria-label="隱藏提示，不取消訊息"');
+    } finally {
+      reconcileSessionSubmissions(sessionId, [{ role: "user", text: "測試訊息" }]);
+    }
+  });
+
   it.each(["qwen", "copilot", "grok", "kimi", "opencode"])("recognizes %s journal reading without claiming resume support", definitionId => {
     const html=render({definitionId,capturedSessionId:"synthetic-native"});
     expect(html).not.toContain("此助理尚未支援顯示對話紀錄");

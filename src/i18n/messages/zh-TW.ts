@@ -1861,6 +1861,7 @@ export const zhTW = {
   "sessionChat.queueExternal": "由 MCP 排隊，請在原用戶端修改",
   "sessionChat.queueDeliveryError": "派送未確認，已停止後續排隊訊息。請先查看原生對話，確認後再移除，不會自動重送。",
   "sessionChat.awaitingTranscript": "已受理，等待原生對話紀錄更新",
+  "sessionChat.hideReceipt": "隱藏提示，不取消訊息",
   "chat.queue.remove": "移除待送訊息",
   "chat.queue.full": "每個對話最多保留 8 則待送訊息，請先移除或送出其中一則。",
   "chat.steer.send": "立即補充",

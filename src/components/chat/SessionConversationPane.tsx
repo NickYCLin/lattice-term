@@ -27,7 +27,7 @@ import { ConversationIdentity, ConversationMessage } from "./ConversationPresent
 import { useSessionConversation } from "../../app/useSessionConversation";
 import { useSessionPromptQueue } from "../../app/useSessionPromptQueue";
 import { SessionPromptQueue } from "./SessionPromptQueue";
-import { sessionSubmissionsNotQueued } from "../../app/sessionSubmittedPrompts";
+import { dismissSessionSubmission, sessionSubmissionsNotQueued } from "../../app/sessionSubmittedPrompts";
 import { useConversationDraft } from "../../app/useConversationDraft";
 import { SESSION_PROMPT_NOT_READY, sessionNeedsReadyConfirmation } from "../../app/sessionConversationReadiness";
 import { usePromptReadiness } from "../../app/usePromptReadiness";
@@ -352,7 +352,11 @@ export function SessionConversationPane({ session, agents, displayName, conversa
           return <ConversationMessage key={`submitted-${prompt.id}`} role="user" assistant={assistant}>
             <div>{sent.text}</div>
             <SentAttachments attachments={files} workingDirectory={session.workingDirectory} threadId={session.sessionId} />
-            <small className="session-chat__receipt">{t("sessionChat.awaitingTranscript")}</small>
+            <div className="session-chat__receipt">
+              <small>{t("sessionChat.awaitingTranscript")}</small>
+              <button type="button" className="icon-button icon-button--sm" aria-label={t("sessionChat.hideReceipt")}
+                title={t("sessionChat.hideReceipt")} onClick={() => dismissSessionSubmission(session.sessionId, prompt.id)}><CloseIcon size={12} /></button>
+            </div>
           </ConversationMessage>;
         })}
         <SessionPromptQueue sessionId={session.sessionId} queue={queue} />

@@ -1086,7 +1086,7 @@ button.chat-chip:hover {
 .chat-queue__editor { flex: 0 0 100%; min-width: 0; display: grid; gap: var(--space-2); }
 .chat-queue__editor textarea { width: 100%; resize: vertical; white-space: pre-wrap; }
 .session-prompt-queue ol { max-height: min(22rem, 40dvh); }
-.session-chat__receipt { display: block; margin-top: var(--space-2); color: var(--text-muted); }
+.session-chat__receipt { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--text-muted); }
 
 .chat-send:hover:not(:disabled) {
   background: var(--accent-hover);

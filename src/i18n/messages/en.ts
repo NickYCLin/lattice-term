@@ -1930,6 +1930,7 @@ export const en: Messages = {
   "sessionChat.queueExternal": "Queued by MCP; edit in the original client",
   "sessionChat.queueDeliveryError": "Delivery was not confirmed; later messages are held. Check the original conversation before removing this entry. It will not be retried automatically.",
   "sessionChat.awaitingTranscript": "Accepted; waiting for the native conversation record",
+  "sessionChat.hideReceipt": "Hide this receipt without cancelling the message",
   "chat.queue.remove": "Remove queued message",
   "chat.queue.full": "Each chat can hold 8 queued messages. Remove or send one before adding another.",
   "chat.steer.send": "Send now",
