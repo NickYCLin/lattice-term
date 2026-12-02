@@ -181,6 +181,46 @@ it.each(["edit", "remove"] as const)("shows one terminal queue %s failure after 
   }
 });
 
+it("keeps a pending terminal queue removal locked across view switches and shows its failure on return", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const prompt = { id: "one", text: "original", data: "expected", editable: true };
+  let rejectRemoval!: (reason: Error) => void;
+  let removed = false;
+  const editQueuedPrompt = vi.fn().mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRemoval = reject; }))
+    .mockImplementation(async () => { removed = true; return true; });
+  const agents = fakeAgentApi({ editQueuedPrompt, readQueue: vi.fn(async () => removed ? [] : [prompt]) });
+  function Probe({ sessionId }: { sessionId: string }) {
+    const queue = useSessionPromptQueue(sessionId, agents);
+    return <SessionPromptQueue sessionId={sessionId} queue={queue} />;
+  }
+  const renderSession = (sessionId: string) => root.render(<I18nProvider locale="en"><Probe key={sessionId} sessionId={sessionId} /></I18nProvider>);
+  const remove = () => allNodes(container).find(node => node.tagName === "BUTTON" && node.attributes["aria-label"] === "Remove queued message")!;
+  try {
+    await act(async () => renderSession("queue-removal-a"));
+    await act(async () => onClick(remove())());
+    await act(async () => renderSession("queue-removal-b"));
+    expect(remove().attributes.disabled).toBeUndefined();
+    await act(async () => renderSession("queue-removal-a"));
+    expect(remove().attributes.disabled).toBeDefined();
+    await act(async () => onClick(remove())());
+    expect(editQueuedPrompt).toHaveBeenCalledTimes(1);
+    await act(async () => renderSession("queue-removal-b"));
+    await act(async () => { rejectRemoval(new Error("delayed removal failure")); });
+    expect(container.textContent).not.toContain("delayed removal failure");
+    await act(async () => renderSession("queue-removal-a"));
+    expect(container.textContent.split("delayed removal failure")).toHaveLength(2);
+    expect(remove().attributes.disabled).toBeUndefined();
+    await act(async () => onClick(remove())());
+    expect(editQueuedPrompt).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("delayed removal failure");
+    expect(remove()).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    for (const sessionId of ["queue-removal-a", "queue-removal-b"]) removeConversationDraft("session", sessionId);
+  }
+});
+
 it("does not clear a newer queue draft when an earlier save finishes after leaving the page", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);

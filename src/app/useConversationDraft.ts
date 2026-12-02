@@ -4,6 +4,7 @@ import { mergeAttachmentPaths } from "./chatAttachments";
 import { desktopChatAccess } from "./desktopChat";
 
 type DraftKind = "thread" | "session";
+type QueueChange = { kind: "saving" } | { kind: "saved" } | { kind: "conflict" } | { kind: "failed"; detail: string };
 interface ConversationDraft {
   text: string;
   attachments: ChatAttachment[];
@@ -11,6 +12,7 @@ interface ConversationDraft {
   pasting: boolean;
   steering: boolean;
   sendFailure: { message: string; historyBlocked: boolean } | null;
+  queueChange: QueueChange | null;
 }
 interface DraftEntry {
   kind: DraftKind;
@@ -22,7 +24,7 @@ interface DraftEntry {
 const drafts = new Map<string, DraftEntry>();
 
 function emptyDraft(): ConversationDraft {
-  return { text: "", attachments: [], picks: [], pasting: false, steering: false, sendFailure: null };
+  return { text: "", attachments: [], picks: [], pasting: false, steering: false, sendFailure: null, queueChange: null };
 }
 
 function hasInput(value: ConversationDraft): boolean {
@@ -84,6 +86,7 @@ export function useConversationDraft(kind: DraftKind, id: string) {
   const setPasting = useCallback((next: SetStateAction<boolean>) => setField("pasting", next), [setField]);
   const setSteering = useCallback((next: SetStateAction<boolean>) => setField("steering", next), [setField]);
   const setSendFailure = useCallback((next: ConversationDraft["sendFailure"]) => setField("sendFailure", next), [setField]);
+  const setQueueChange = useCallback((next: QueueChange | null) => setField("queueChange", next), [setField]);
   const addAttachmentPaths = useCallback((paths: readonly string[]) => {
     if (!entry.active) return null;
     const next = mergeAttachmentPaths(entry.value.attachments, paths);
@@ -92,5 +95,6 @@ export function useConversationDraft(kind: DraftKind, id: string) {
   }, [entry]);
   return { draft: value.text, attachments: value.attachments, picks: value.picks,
     pasting: value.pasting, steering: value.steering, sendFailure: value.sendFailure, setSendFailure,
+    queueChange: value.queueChange, setQueueChange,
     setDraft, setAttachments, setPicks, setPasting, setSteering, addAttachmentPaths, readDraft: read };
 }
