@@ -162,6 +162,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     let timer: ReturnType<typeof setTimeout>;
     const identity = JSON.stringify([sessionId, nativeSessionId]);
     let checkingQueue = false;
+    let departed = new Set<(typeof submitted)[number]>();
     if (readIdentity.current !== identity) {
       dispatchMessages({ kind: "reset" }); readIdentity.current = identity;
       setAvailability(nativeSessionId ? "waitingForTranscript" : "waitingForIdentity");
@@ -179,6 +180,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
         const previous = inFlightReads.current.get(sessionId);
         if (previous) await previous.catch(() => undefined);
         if (disposed) return;
+        const checkedBeforeRead = departed;
         const pending = invoke<SessionConversationSnapshot>("agent_session_conversation_snapshot", { sessionId });
         inFlightReads.current.set(sessionId, pending);
         const next = await pending.finally(() => {
@@ -193,6 +195,10 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
           setNativeCommandPending(next.nativeCommandPending === true);
           setReadError(null);
           reconcileSessionSubmissions(sessionId, next.messages);
+          const current = sessionSubmittedPrompts(sessionId);
+          const checked = new Set(current.filter(prompt => checkedBeforeRead.has(prompt) && departed.has(prompt))
+            .map(prompt => prompt.id));
+          if (checked.size > 0) reconcileSessionSubmissions(sessionId, next.messages, { checked, waiting: new Set() });
           if (!checkingQueue) void checkQueue(next.messages);
         }
       } catch (reason) {
@@ -211,9 +217,12 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
         const waiting = await readQueue.current(sessionId);
         if (disposed) return;
         const current = new Set(sessionSubmittedPrompts(sessionId));
+        const waitingIds = new Set(waiting.map(prompt => prompt.id));
+        const unchanged = candidates.filter(prompt => current.has(prompt));
+        departed = new Set(unchanged.filter(prompt => prompt.queueId !== null && !waitingIds.has(prompt.queueId)));
         reconcileSessionSubmissions(sessionId, messages, {
-          checked: new Set(candidates.filter(prompt => current.has(prompt)).map(prompt => prompt.id)),
-          waiting: new Set(waiting.map(prompt => prompt.id)),
+          checked: new Set(unchanged.filter(prompt => !departed.has(prompt)).map(prompt => prompt.id)),
+          waiting: waitingIds,
         });
       } catch {
         return;

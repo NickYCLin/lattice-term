@@ -84,6 +84,37 @@ it("checks the live queue before consuming a receipt from the transcript", async
   }
 });
 
+it("does not apply a late queue departure to an older transcript read", async () => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  const external = { role: "user" as const, text: "same", nativeMessageId: "external" };
+  let messages: SessionConversationMessage[] = [];
+  invoke.mockImplementation(async command => command === "agent_session_conversation_snapshot" ? snapshot(messages) : null);
+  let finishQueue!: (prompts: []) => void;
+  const readQueue = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finishQueue = resolve; }))
+    .mockResolvedValue([]);
+  const enqueue = vi.fn().mockResolvedValue({ depth: 1, queueId: "departing" });
+  const agents = fakeAgentApi({ readQueue, enqueue });
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe() { api = useSessionConversation("late-queue-departure", agents, false); return null; }
+  try {
+    await act(async () => root.render(<Probe />));
+    await act(async () => { expect(await api.send("same")).toBe(true); });
+    messages = [external];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.messages).toMatchObject([external]);
+    await act(async () => { finishQueue([]); });
+    expect(api.submitted).toHaveLength(1);
+    messages = [{ ...external, nativeMessageId: "delivered" }];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.submitted).toEqual([]);
+    expect(enqueue).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers(); vi.clearAllMocks();
+  }
+});
+
 it.each(["pending", "rejected"] as const)("reconciles immediate submissions while the queue read is %s", async queueState => {
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);

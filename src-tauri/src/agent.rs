@@ -10705,32 +10705,47 @@ fn deliver_next_queued_locked(
         {
             return;
         }
-        queue.pop_front()
+        if let Some(prompt) = queue
+            .front()
+            .filter(|prompt| prompt.mcp_grant_epoch.is_none())
+        {
+            Some(prompt.clone())
+        } else {
+            queue.pop_front()
+        }
     };
     let Some(prompt) = next else {
         return;
     };
-    let depth = entry
-        .queued_prompts
-        .lock()
-        .map(|queue| queue.len())
-        .unwrap_or(0);
-    store_queue_depth(registry, session_id, depth);
-    sink.queue(session_id, depth);
     let is_mcp = prompt.mcp_grant_epoch.is_some();
-    let retained = (!is_mcp).then(|| prompt.clone());
-    if let Err(error) = send_queued_prompt_locked(sink, registry, session_id, prompt, input) {
-        if let Some(mut retained) = retained {
-            retained.delivery_error = Some(error.clone());
-            if let Ok(mut queue) = entry.queued_prompts.lock() {
-                queue.push_front(retained);
+    let prompt_id = prompt.id.clone();
+    if is_mcp {
+        let depth = entry
+            .queued_prompts
+            .lock()
+            .map(|queue| queue.len())
+            .unwrap_or(0);
+        store_queue_depth(registry, session_id, depth);
+        sink.queue(session_id, depth);
+    }
+    let delivery = send_queued_prompt_locked(sink, registry, session_id, prompt, input);
+    if !is_mcp {
+        if let Ok(mut queue) = entry.queued_prompts.lock() {
+            if let Some(front) = queue.front_mut().filter(|front| front.id == prompt_id) {
+                match delivery {
+                    Ok(_) => {
+                        queue.pop_front();
+                    }
+                    Err(error) => front.delivery_error = Some(error),
+                }
                 let depth = queue.len();
                 drop(queue);
                 store_queue_depth(registry, session_id, depth);
                 sink.queue(session_id, depth);
             }
         }
-        if is_mcp && error != MCP_DRAFT_RECOVERY_ERROR {
+    } else if let Err(error) = delivery {
+        if error != MCP_DRAFT_RECOVERY_ERROR {
             let _ = clear_queue_locked(sink, registry, session_id, true);
             publish_mcp_input_notice(sink, registry, session_id,
                 "A queued MCP prompt could not be delivered safely. Remaining MCP prompts were cancelled; nothing was automatically retried. Check this session's control grant and verified input profile before trying again.");
@@ -17552,10 +17567,21 @@ notify = ["notify.exe", "turn-ended"]"#,
     #[cfg(windows)]
     #[test]
     fn desktop_queue_edits_keep_failed_deliveries_without_automatic_retries() {
-        struct FailedWriter(Arc<AtomicU64>);
+        struct FailedWriter {
+            attempts: Arc<AtomicU64>,
+            registry: Arc<AgentRegistry>,
+            session_id: String,
+            visible_ids: Arc<Mutex<Vec<String>>>,
+        }
         impl Write for FailedWriter {
             fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.fetch_add(1, Ordering::Relaxed);
+                self.attempts.fetch_add(1, Ordering::Relaxed);
+                *self.visible_ids.lock().unwrap() =
+                    queued_prompt_views(&self.registry, &self.session_id)
+                        .unwrap()
+                        .into_iter()
+                        .map(|prompt| prompt.id)
+                        .collect();
                 Err(std::io::Error::other("delivery failed"))
             }
             fn flush(&mut self) -> std::io::Result<()> {
@@ -17586,9 +17612,15 @@ notify = ["notify.exe", "turn-ended"]"#,
         .unwrap();
         let before = queued_prompt_views(&fixture.registry, &fixture.id).unwrap();
         let attempts = Arc::new(AtomicU64::new(0));
+        let visible_ids = Arc::new(Mutex::new(Vec::new()));
         let original = std::mem::replace(
             &mut *entry.writer.lock().unwrap(),
-            Box::new(FailedWriter(attempts.clone())),
+            Box::new(FailedWriter {
+                attempts: attempts.clone(),
+                registry: fixture.registry.clone(),
+                session_id: fixture.id.clone(),
+                visible_ids: visible_ids.clone(),
+            }),
         );
         fixture.registry.update_state(
             &fixture.id,
@@ -17596,6 +17628,10 @@ notify = ["notify.exe", "turn-ended"]"#,
             AgentStateSource::Integration,
         );
         deliver_next_queued(fixture.sink.as_ref(), &fixture.registry, &fixture.id);
+        assert_eq!(
+            *visible_ids.lock().unwrap(),
+            vec![before[0].id.clone(), before[1].id.clone()]
+        );
         let failed = queued_prompt_views(&fixture.registry, &fixture.id).unwrap();
         assert_eq!(failed[0].id, before[0].id);
         assert_eq!(failed[0].data, before[0].data);
