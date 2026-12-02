@@ -4,6 +4,7 @@ import { recordSessionSubmission, reconcileSessionSubmissions, sessionSubmittedP
 import { MAX_AGENT_OUTPUT_TAIL, type AgentApi } from "./useAgentSessions";
 import { renderTerminalPreview } from "./terminalPreview";
 import { initialSessionMessages, sessionMessageReducer } from "./sessionMessageIdentity";
+import { useConversationDraft } from "./useConversationDraft";
 
 export interface SessionConversationMessage {
   record?:import("./nativeRecords").NativeRecord;
@@ -60,7 +61,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
   const [slow, setSlow] = useState(false);
   const [output, setOutput] = useState("");
   const [outputError, setOutputError] = useState<string | null>(null);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const { sendFailure, setSendFailure } = useConversationDraft("session", sessionId);
   const [sending, setSending] = useState(false);
   const [queued, setQueued] = useState<number | null>(null);
   const sendingRef = useRef(false);
@@ -254,7 +255,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     if (!text.trim() || sendingRef.current) return false;
     sendingRef.current = true;
     setSending(true);
-    setSendError(null);
+    setSendFailure(null);
     setQueued(null);
     try {
       const { depth, queueId } = await agents.enqueue(sessionId, text);
@@ -262,7 +263,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
       if (selectedSession.current === sessionId) setQueued(depth);
       return true;
     } catch (reason) {
-      if (selectedSession.current === sessionId) setSendError(reason instanceof Error ? reason.message : String(reason));
+      setSendFailure({ message: reason instanceof Error ? reason.message : String(reason), historyBlocked: false });
       return false;
     } finally {
       sendingRef.current = false;
@@ -272,7 +273,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
   const acknowledge = useCallback(() => setQueued(null), []);
   return {
     diagnostics, refresh: () => setReadRevision(value => value + 1),
-    messages, submitted, availability, nativeTools, nativeCommandPending, progress: progress ? { ...progress, goal } : goal ? { contextUsage: null, rateLimits: [], plan: [], goal } : undefined, truncated, readError, loading, slow, output, outputError, sendError, sending, queued, send, acknowledge,
+    messages, submitted, availability, nativeTools, nativeCommandPending, progress: progress ? { ...progress, goal } : goal ? { contextUsage: null, rateLimits: [], plan: [], goal } : undefined, truncated, readError, loading, slow, output, outputError, sendError: sendFailure?.message ?? null, sending, queued, send, acknowledge,
     approval, answering, answerError, answer,
   };
 }

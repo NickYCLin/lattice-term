@@ -5,6 +5,7 @@ import { installFakeDom } from "./testFixtures/hookDom";
 import { fakeAgentApi, fakeSession } from "./testFixtures/agentApis";
 import { useSessionConversation, type SessionConversationMessage, type SessionConversationSnapshot } from "./useSessionConversation";
 import { SESSION_PROMPT_NOT_READY } from "./sessionConversationReadiness";
+import { removeConversationDraft } from "./useConversationDraft";
 
 function snapshot(messages: SessionConversationMessage[] = []): SessionConversationSnapshot {
   return { availability: "ready", messages, truncated: false };
@@ -40,6 +41,43 @@ it.each(["idle", "done", "working"] as const)("checks backend readiness for a re
     expect(api.queued).toBe(0);
     await act(async () => { root.unmount(); });
   } finally { vi.useRealTimers(); vi.clearAllMocks(); }
+});
+
+it("shows a delayed enqueue rejection only when reopening its terminal conversation", async () => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  invoke.mockImplementation(async command => command === "agent_session_conversation_snapshot" ? snapshot() : null);
+  let rejectEnqueue!: (reason: Error) => void;
+  const enqueue = vi.fn().mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectEnqueue = reject; }))
+    .mockResolvedValue({ depth: 1, queueId: "retry" });
+  const agents = fakeAgentApi({ enqueue });
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe({ sessionId }: { sessionId: string }) {
+    api = useSessionConversation(sessionId, agents, false);
+    return null;
+  }
+  const renderSession = (sessionId: string) => root.render(<Probe key={sessionId} sessionId={sessionId} />);
+  try {
+    await act(async () => renderSession("enqueue-error-a"));
+    let pending!: Promise<boolean>;
+    await act(async () => { pending = api.send("Retry this draft"); });
+    await act(async () => renderSession("enqueue-error-b"));
+    await act(async () => {
+      rejectEnqueue(new Error("Queue write rejected"));
+      expect(await pending).toBe(false);
+    });
+    expect(api.sendError).toBeNull();
+    await act(async () => renderSession("enqueue-error-a"));
+    expect(api.sendError).toBe("Queue write rejected");
+    await act(async () => { expect(await api.send("Retry this draft")).toBe(true); });
+    expect(api.sendError).toBeNull();
+    expect(enqueue.mock.calls).toEqual(Array(2).fill(["enqueue-error-a", "Retry this draft"]));
+  } finally {
+    await act(async () => root.unmount());
+    removeConversationDraft("session", "enqueue-error-a");
+    removeConversationDraft("session", "enqueue-error-b");
+    vi.useRealTimers();
+  }
 });
 
 it("checks the live queue before consuming a receipt from the transcript", async () => {
