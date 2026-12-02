@@ -72,26 +72,48 @@ export function recordSessionSubmission(sessionId: string, text: string, message
   update(sessionId, [...pending, { id: ++nextId, text, queueId, ...submissionBaseline(text, messages, pending) }]);
 }
 
-export function reconcileSessionSubmissions(sessionId: string, messages: SessionConversationMessage[]) {
+export function reconcileSessionSubmissions(sessionId: string, messages: SessionConversationMessage[], queue?: {
+  checked: ReadonlySet<number>;
+  waiting: ReadonlySet<string>;
+}) {
   const pending = sessionSubmittedPrompts(sessionId);
   if (pending.length === 0) return;
   snapshots.set(sessionId, messages);
   const matches = new Map<string, ReturnType<typeof matchingRecords>>();
   const claimed = new Set<string>();
+  const waitingOccurrences = new Map<string, number>();
+  const waitingBaselines = new Map<number, Pick<SessionSubmittedPrompt, "occurrence" | "seenRecords">>();
   const remaining = pending.filter(prompt => {
+    if (queue ? !queue.checked.has(prompt.id) : prompt.queueId !== null) return true;
     const text = transcriptText(prompt.text);
     let matching = matches.get(text);
     if (!matching) {
       matching = matchingRecords(messages, text);
       matches.set(text, matching);
     }
+    if (prompt.queueId !== null && queue?.waiting.has(prompt.queueId)) {
+      const count = (waitingOccurrences.get(text) ?? 0) + 1;
+      waitingOccurrences.set(text, count);
+      const occurrence = Math.max(prompt.occurrence, matching.unkeyed + count);
+      const unseen = [...matching.keyed].filter(record => !prompt.seenRecords.has(record));
+      if (occurrence !== prompt.occurrence || unseen.length > 0) {
+        waitingBaselines.set(prompt.id, { occurrence, seenRecords: new Set([...prompt.seenRecords, ...unseen]) });
+      }
+      return true;
+    }
     if (matching.unkeyed >= prompt.occurrence) return false;
     const key = [...matching.keyed].find(record => !prompt.seenRecords.has(record) && !claimed.has(record));
     if (key === undefined) return true;
     claimed.add(key);
     return false;
-  }).map(prompt => claimed.size === 0 ? prompt : { ...prompt, seenRecords: new Set([...prompt.seenRecords, ...claimed]) });
-  if (remaining.length !== pending.length) update(sessionId, remaining);
+  }).map(prompt => {
+    const baseline = waitingBaselines.get(prompt.id);
+    const seenRecords = baseline?.seenRecords ?? prompt.seenRecords;
+    return !baseline && claimed.size === 0 ? prompt : {
+      ...prompt, ...baseline, seenRecords: claimed.size === 0 ? seenRecords : new Set([...seenRecords, ...claimed]),
+    };
+  });
+  if (remaining.length !== pending.length || waitingBaselines.size > 0) update(sessionId, remaining);
 }
 
 export function replaceSessionSubmission(sessionId: string, queueId: string, text: string | null) {

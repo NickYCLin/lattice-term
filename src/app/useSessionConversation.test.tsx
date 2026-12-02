@@ -42,6 +42,48 @@ it.each(["idle", "done", "working"] as const)("checks backend readiness for a re
   } finally { vi.useRealTimers(); vi.clearAllMocks(); }
 });
 
+it("checks the live queue before consuming a receipt from the transcript", async () => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  const original = { role: "user" as const, text: "same", nativeMessageId: "external" };
+  let messages: SessionConversationMessage[] = [];
+  invoke.mockImplementation(async command => command === "agent_session_conversation_snapshot" ? snapshot(messages) : null);
+  let finishQueue!: (prompts: Awaited<ReturnType<ReturnType<typeof fakeAgentApi>["readQueue"]>>) => void;
+  const readQueue = vi.fn()
+    .mockRejectedValueOnce(new Error("temporary queue read failure"))
+    .mockImplementationOnce(() => new Promise(resolve => { finishQueue = resolve; }))
+    .mockResolvedValue([]);
+  const agents = fakeAgentApi({ readQueue, enqueue: vi.fn().mockResolvedValue({ depth: 1, queueId: "waiting" }) });
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe() { api = useSessionConversation("queue-reconcile", agents, false); return null; }
+  try {
+    await act(async () => root.render(<Probe />));
+    expect(readQueue).not.toHaveBeenCalled();
+    await act(async () => { expect(await api.send("same")).toBe(true); });
+    messages = [original];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.readError).toBeNull();
+    expect(api.messages).toMatchObject([original]);
+    expect(api.submitted).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    const reply = { role: "assistant" as const, text: "live reply" };
+    messages = [original, reply];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.messages).toMatchObject([original, reply]);
+    expect(readQueue).toHaveBeenCalledTimes(2);
+    await act(async () => { finishQueue([{ id: "waiting", text: "same", data: "", editable: true }]); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.submitted).toHaveLength(1);
+    messages = [original, { ...original, nativeMessageId: "delivered" }];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.submitted).toEqual([]);
+    expect(agents.enqueue).toHaveBeenCalledExactlyOnceWith("queue-reconcile", "same");
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers(); vi.clearAllMocks();
+  }
+});
+
 it("reads the selected session, rejects stale reads and sends only through that session's existing queue", async () => {
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);

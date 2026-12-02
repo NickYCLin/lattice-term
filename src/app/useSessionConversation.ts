@@ -41,6 +41,8 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
   const submitted = useSyncExternalStore(subscribeSessionSubmissions,
     () => sessionSubmittedPrompts(sessionId), () => sessionSubmittedPrompts(sessionId));
   const nativeSessionId = agents.sessions.find(session => session.sessionId === sessionId)?.capturedSessionId ?? null;
+  const readQueue = useRef(agents.readQueue);
+  readQueue.current = agents.readQueue;
   const inFlightReads = useRef(new Map<string, Promise<SessionConversationSnapshot>>());
   const [history, dispatchMessages] = useReducer(sessionMessageReducer, initialSessionMessages);
   const messages = history.messages;
@@ -159,6 +161,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const identity = JSON.stringify([sessionId, nativeSessionId]);
+    let checkingQueue = false;
     if (readIdentity.current !== identity) {
       dispatchMessages({ kind: "reset" }); readIdentity.current = identity;
       setAvailability(nativeSessionId ? "waitingForTranscript" : "waitingForIdentity");
@@ -183,13 +186,13 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
         });
         if (!disposed) {
           dispatchMessages({ kind: "snapshot", messages: next.messages });
-          reconcileSessionSubmissions(sessionId, next.messages);
           setAvailability(next.availability);
           setTruncated(next.truncated); setDiagnostics(next.diagnostics);
           setProgress(next.progress);
           setNativeTools(next.nativeTools === true);
           setNativeCommandPending(next.nativeCommandPending === true);
           setReadError(null);
+          if (!checkingQueue) void checkQueue(next.messages);
         }
       } catch (reason) {
         if (!disposed) setReadError(reason instanceof Error ? reason.message : String(reason));
@@ -197,6 +200,27 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
         if (!disposed) { setLoading(false); setSlow(false); clearTimeout(slowTimer); }
         // Schedule after completion so slow disk reads never overlap.
         if (!disposed) timer = setTimeout(() => void read(), 2000);
+      }
+    }
+    async function checkQueue(messages: SessionConversationMessage[]) {
+      const candidates = sessionSubmittedPrompts(sessionId);
+      if (!candidates.some(prompt => prompt.queueId !== null)) {
+        reconcileSessionSubmissions(sessionId, messages);
+        return;
+      }
+      checkingQueue = true;
+      try {
+        const waiting = await readQueue.current(sessionId);
+        if (disposed) return;
+        const current = new Set(sessionSubmittedPrompts(sessionId));
+        reconcileSessionSubmissions(sessionId, messages, {
+          checked: new Set(candidates.filter(prompt => current.has(prompt)).map(prompt => prompt.id)),
+          waiting: new Set(waiting.map(prompt => prompt.id)),
+        });
+      } catch {
+        return;
+      } finally {
+        checkingQueue = false;
       }
     }
     void read();

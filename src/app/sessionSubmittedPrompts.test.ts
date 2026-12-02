@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { dismissSessionSubmission, recordSessionSubmission, reconcileSessionSubmissions, replaceSessionSubmission, sessionSubmittedPrompts, sessionSubmissionsNotQueued } from "./sessionSubmittedPrompts";
 
 const user = (text: string) => ({ role: "user" as const, text });
+const queueSnapshot = (session: string, waiting: string[] = []) => ({
+  checked: new Set(sessionSubmittedPrompts(session).map(prompt => prompt.id)), waiting: new Set(waiting),
+});
 
 describe("session submission receipts", () => {
   it("keeps complete text and attachment notes until the selected transcript records them", () => {
@@ -50,7 +53,9 @@ describe("session submission receipts", () => {
     const pending = sessionSubmittedPrompts("receipt-dispatch");
     expect(sessionSubmissionsNotQueued(pending, [{ id: "queued-copy" }])).toEqual([pending[0]]);
     expect(sessionSubmissionsNotQueued(pending, [{ id: "external-copy" }])).toEqual(pending);
-    reconcileSessionSubmissions("receipt-dispatch", [user("same"), user("same")]);
+    const messages = [user("same"), user("same")];
+    reconcileSessionSubmissions("receipt-dispatch", messages);
+    reconcileSessionSubmissions("receipt-dispatch", messages, queueSnapshot("receipt-dispatch"));
   });
 
   it("hides a receipt without losing its place in reconciliation for identical messages", () => {
@@ -69,7 +74,7 @@ describe("session submission receipts", () => {
   it("reconciles an edit against the new text without matching its older history", () => {
     recordSessionSubmission("receipt-edit", "old", [user("new")], "edited-copy");
     replaceSessionSubmission("receipt-edit", "edited-copy", "new");
-    reconcileSessionSubmissions("receipt-edit", [user("new")]);
+    reconcileSessionSubmissions("receipt-edit", [user("new")], queueSnapshot("receipt-edit"));
     expect(sessionSubmittedPrompts("receipt-edit")).toHaveLength(1);
     replaceSessionSubmission("receipt-edit", "edited-copy", null);
     expect(sessionSubmittedPrompts("receipt-edit")).toEqual([]);
@@ -85,7 +90,22 @@ describe("session submission receipts", () => {
     replaceSessionSubmission(session, "first-queued", null);
     reconcileSessionSubmissions(session, [user("same")]);
     expect(sessionSubmittedPrompts(session).map(prompt => prompt.queueId)).toEqual(["second-queued"]);
-    reconcileSessionSubmissions(session, [user("same"), user("same")]);
+    reconcileSessionSubmissions(session, [user("same"), user("same")], queueSnapshot(session));
+    expect(sessionSubmittedPrompts(session)).toEqual([]);
+  });
+
+  it.each([false, true])("does not spend a still-queued receipt on unrelated same-text history (keyed: %s)", keyed => {
+    const session = `receipt-still-queued-${keyed}`;
+    const recorded = (id: string) => keyed ? { ...user("same"), nativeMessageId: id } : user("same");
+    recordSessionSubmission(session, "same", [], "waiting");
+    const external = recorded("external");
+    reconcileSessionSubmissions(session, [external]);
+    expect(sessionSubmittedPrompts(session)).toHaveLength(1);
+    reconcileSessionSubmissions(session, [external], queueSnapshot(session, ["waiting"]));
+    expect(sessionSubmittedPrompts(session)).toHaveLength(1);
+    reconcileSessionSubmissions(session, [external], queueSnapshot(session));
+    expect(sessionSubmittedPrompts(session)).toHaveLength(1);
+    reconcileSessionSubmissions(session, [external, recorded("delivered")], queueSnapshot(session));
     expect(sessionSubmittedPrompts(session)).toEqual([]);
   });
 });
