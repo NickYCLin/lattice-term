@@ -377,6 +377,50 @@ it.each(["thread", "session"] as const)("keeps a delayed screenshot paste on its
   } finally { await act(async () => root.unmount()); }
 });
 
+it("keeps a failed pending send and its error on the original conversation", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const threads = [fakeThread({ id: "composer-draft-a" }), fakeThread({ id: "composer-draft-b" })];
+  const chat = fakeChatApi({ threads, activeThreadId: threads[0].id });
+  const agents = fakeAgentApi({ catalog: [fakeDefinition()] });
+  let rejectSend!: (error: Error) => void;
+  vi.mocked(chat.send).mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectSend = reject; }));
+  const renderComposer = (id: string) => {
+    chat.activeThreadId = id;
+    root.render(<I18nProvider locale="zh-TW"><ChatView agents={agents} chat={chat}
+      automations={fakeAutomationsApi()} onOpenSession={() => {}} /></I18nProvider>);
+  };
+  const submit = () => {
+    const form = allNodes(container).find(node => node.tagName === "FORM")!;
+    const key = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    return (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>)[key]
+      .onSubmit({ preventDefault: vi.fn() });
+  };
+  try {
+    await act(async () => renderComposer(threads[0].id));
+    await act(async () => inputProps(container).onChange({ target: { value: "Draft for A" } }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = submit(); });
+    expect(chat.send).toHaveBeenCalledOnce();
+    await act(async () => renderComposer(threads[1].id));
+    await act(async () => inputProps(container).onChange({ target: { value: "Draft for B" } }));
+    await act(async () => renderComposer(threads[0].id));
+    await act(async () => { await submit(); });
+    expect(chat.send).toHaveBeenCalledOnce();
+    await act(async () => renderComposer(threads[1].id));
+    await act(async () => { rejectSend(new Error("fixture send rejected")); await pending; });
+    expect(inputProps(container).value).toBe("Draft for B");
+    expect(container.textContent).not.toContain("fixture send rejected");
+    await act(async () => renderComposer(threads[0].id));
+    expect(inputProps(container).value).toBe("Draft for A");
+    expect(container.textContent).toContain("fixture send rejected");
+    await act(async () => { await submit(); });
+    expect(chat.send).toHaveBeenCalledTimes(2);
+    expect(inputProps(container).value).toBe("");
+    expect(container.textContent).not.toContain("fixture send rejected");
+  } finally { await act(async () => root.unmount()); }
+});
+
 it.each(["thread", "session"] as const)("waits for image previews in the %s composer and preserves later draft edits", async kind => {
   const container = installHostDom();
   vi.stubGlobal("__TAURI_INTERNALS__", {});

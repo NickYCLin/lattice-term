@@ -10,6 +10,7 @@ interface ConversationDraft {
   picks: ChatMention[];
   pasting: boolean;
   steering: boolean;
+  sendFailure: { message: string; historyBlocked: boolean } | null;
 }
 interface DraftEntry {
   kind: DraftKind;
@@ -21,7 +22,7 @@ interface DraftEntry {
 const drafts = new Map<string, DraftEntry>();
 
 function emptyDraft(): ConversationDraft {
-  return { text: "", attachments: [], picks: [], pasting: false, steering: false };
+  return { text: "", attachments: [], picks: [], pasting: false, steering: false, sendFailure: null };
 }
 
 function hasInput(value: ConversationDraft): boolean {
@@ -82,6 +83,7 @@ export function useConversationDraft(kind: DraftKind, id: string) {
   const setPicks = useCallback((next: SetStateAction<ChatMention[]>) => setField("picks", next), [setField]);
   const setPasting = useCallback((next: SetStateAction<boolean>) => setField("pasting", next), [setField]);
   const setSteering = useCallback((next: SetStateAction<boolean>) => setField("steering", next), [setField]);
+  const setSendFailure = useCallback((next: ConversationDraft["sendFailure"]) => setField("sendFailure", next), [setField]);
   const addAttachmentPaths = useCallback((paths: readonly string[]) => {
     if (!entry.active) return null;
     const next = mergeAttachmentPaths(entry.value.attachments, paths);
@@ -89,6 +91,6 @@ export function useConversationDraft(kind: DraftKind, id: string) {
     return next;
   }, [entry]);
   return { draft: value.text, attachments: value.attachments, picks: value.picks,
-    pasting: value.pasting, steering: value.steering,
+    pasting: value.pasting, steering: value.steering, sendFailure: value.sendFailure, setSendFailure,
     setDraft, setAttachments, setPicks, setPasting, setSteering, addAttachmentPaths, readDraft: read };
 }

@@ -813,9 +813,8 @@ export function ThreadPane({
   function changeDirectory(path: string) { if (settingsLocked) return; recordRecentProject(path); chat.updateThread(thread.id, { workingDirectory:path }); }
   const { draft, setDraft, attachments, setAttachments, picks, setPicks,
     pasting: pastingImage, setPasting: setPastingImage, steering, setSteering,
-    addAttachmentPaths, readDraft } = useConversationDraft("thread", thread.id);
+    addAttachmentPaths, readDraft, sendFailure, setSendFailure } = useConversationDraft("thread", thread.id);
   const [notice, setNotice] = useState<string | null>(null);
-  const [historyGateNotice, setHistoryGateNotice] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [repositoryBusy, setRepositoryBusy] = useState(false);
   const pastingImageRef = useRef(false);
@@ -893,7 +892,6 @@ export function ThreadPane({
 
   useEffect(() => {
     setNotice(null);
-    setHistoryGateNotice(false);
   }, [thread.id]);
 
   function addAttachments(paths: readonly string[]): boolean {
@@ -995,6 +993,8 @@ export function ThreadPane({
     pastingImageRef.current = true;
     setPastingImage(true);
     try {
+      setSendFailure(null);
+      setNotice(null);
       const saved = await keepChatAttachmentPreviews(thread.id, files);
       const current = chat.getThread(thread.id);
       if (!current) return;
@@ -1009,15 +1009,11 @@ export function ThreadPane({
       followBottom();
       if (mounted.current) { setSettingsOpen(false); setNotice(null); }
     } catch (reason) {
-      if (mounted.current) {
-        if (reason instanceof NativeHistoryGateError) {
-          setHistoryGateNotice(true);
-          setNotice(t("history.sendBlocked"));
-          nativeRead?.refresh();
-        } else {
-          setNotice(reason instanceof ChatQueueError ? t(`chat.queue.${reason.code}`) : reason instanceof Error ? reason.message : String(reason));
-        }
-      }
+      const historyBlocked = reason instanceof NativeHistoryGateError;
+      const message = historyBlocked ? t("history.sendBlocked") : reason instanceof ChatQueueError
+        ? t(`chat.queue.${reason.code}`) : reason instanceof Error ? reason.message : String(reason);
+      setSendFailure({ message, historyBlocked });
+      if (historyBlocked && mounted.current) nativeRead?.refresh();
     } finally {
       pastingImageRef.current = false;
       setPastingImage(false);
@@ -1268,9 +1264,9 @@ export function ThreadPane({
         {thread.pendingOperation && <p role="status">{t("chat.nativeOperation.running")}</p>}
         {thread.planMode && <span className="chat-chip">{t("chat.plan.mode")}</span>}
         {running && thread.activeOperation && <p role="status">{t(thread.activeOperation === "compact" ? "chat.compact.running" : "chat.review.running")}</p>}
-        {notice && <Callout tone="danger">{notice}{historyGateNotice && <>
+        {(notice || sendFailure) && <Callout tone="danger">{notice || sendFailure?.message}{!notice && sendFailure?.historyBlocked && <>
           {nativeRead?.error ? <p className="session-chat__diagnostic">{nativeReadError(nativeRead.error, t)}</p> : null}
-          <button type="button" className="button button--ghost button--sm" disabled={Boolean(nativeRead?.loading)} onClick={() => { nativeRead?.refresh(); setHistoryGateNotice(false); setNotice(null); }}>{t("history.retryRead")}</button>
+          <button type="button" className="button button--ghost button--sm" disabled={Boolean(nativeRead?.loading)} onClick={() => { nativeRead?.refresh(); setSendFailure(null); }}>{t("history.retryRead")}</button>
         </>}</Callout>}
         {statusMessage && <p className="chat-settings__hint" role="status">{statusMessage}</p>}
         {handoffProblem && <Callout tone="danger">{handoffProblem}</Callout>}
