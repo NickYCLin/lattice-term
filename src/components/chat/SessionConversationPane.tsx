@@ -93,7 +93,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
   const conversation = useSessionConversation(session.sessionId, agents, false);
   const queue = useSessionPromptQueue(session.sessionId, agents, !session.closedReason);
   const { draft, setDraft, attachments, setAttachments, pasting, setPasting,
-    addAttachmentPaths, readDraft } = useConversationDraft("session", session.sessionId);
+    addAttachmentPaths, readDraft, setSendFailure } = useConversationDraft("session", session.sessionId);
   const [notice, setNotice] = useState<string | null>(null);
   const [forkWorking, setForkWorking] = useState(false);
   const forkLock = useRef(false);
@@ -155,6 +155,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     const files = attachments;
     pastingRef.current = true;
     setPasting(true);
+    setSendFailure(null);
     try {
       const saved = await keepChatAttachmentPreviews(session.sessionId, files);
       const delivered = saved.map(file => file.isImage && file.preview ? { ...file, path: file.preview } : file);
@@ -164,7 +165,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
         void queue.refresh();
       }
     } catch (reason) {
-      if (mounted.current) setNotice(t("chat.attachment.failed", { detail: errorText(reason) }));
+      setSendFailure({ message: t("chat.attachment.failed", { detail: errorText(reason) }), historyBlocked: false });
     } finally {
       pastingRef.current = false;
       setPasting(false);

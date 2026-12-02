@@ -23,14 +23,20 @@ const clipboard = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: clipboard.invoke, convertFileSrc: (path: string) => path }));
 const sessionConversation = vi.hoisted(() => ({ send: vi.fn(), acknowledge: vi.fn(),
   messages: [] as { role: "user" | "assistant"; text: string }[] }));
-vi.mock("../../app/useSessionConversation", () => ({
-  useSessionConversation: () => ({
-    messages: sessionConversation.messages, availability: "ready", truncated: false, readError: null, loading: false,
-    slow: false, output: "", outputError: null, sendError: null, sending: false, queued: null,
-    send: sessionConversation.send, acknowledge: sessionConversation.acknowledge,
-    approval: null, answering: false, answerError: null, answer: vi.fn(),
-  }),
-}));
+vi.mock("../../app/useSessionConversation", async () => {
+  const { useConversationDraft } = await import("../../app/useConversationDraft");
+  return {
+    useSessionConversation: (sessionId: string) => {
+      const { sendFailure } = useConversationDraft("session", sessionId);
+      return {
+        messages: sessionConversation.messages, availability: "ready", truncated: false, readError: null, loading: false,
+        slow: false, output: "", outputError: null, sendError: sendFailure?.message ?? null, sending: false, queued: null,
+        send: sessionConversation.send, acknowledge: sessionConversation.acknowledge,
+        approval: null, answering: false, answerError: null, answer: vi.fn(),
+      };
+    },
+  };
+});
 
 const voice = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), speak: vi.fn(), stopSpeaking: vi.fn(), listening: false }));
 vi.mock("../../app/sessionVoice", () => ({
@@ -517,6 +523,62 @@ it("keeps a failed pending send and its error on the original conversation", asy
     expect(inputProps(container).value).toBe("");
     expect(container.textContent).not.toContain("fixture send rejected");
   } finally { await act(async () => root.unmount()); }
+});
+
+it("keeps terminal attachment preparation errors with the draft across a remount", async () => {
+  const container = installHostDom();
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
+  const root = createRoot(container as unknown as Element);
+  const agents = fakeAgentApi();
+  const sessionId = "session-preview-failure";
+  const render = (show: boolean) => root.render(<I18nProvider locale="en">{show &&
+    <SessionConversationPane session={fakeSession({ sessionId, stateSource: "integration" })}
+      agents={agents} onOpenTerminal={() => {}} onSessionReplaced={() => {}} />}
+  </I18nProvider>);
+  const submit = () => {
+    const form = allNodes(container).find(node => node.tagName === "FORM")!;
+    const key = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    return (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>)[key]
+      .onSubmit({ preventDefault: vi.fn() });
+  };
+  let rejectCopy!: (error: Error) => void;
+  let copyAttempts = 0;
+  clipboard.invoke.mockImplementation(async (command: string) => {
+    if (command === "agent_chat_paste_files") return ["C:/selected/screenshot.png"];
+    if (command === "agent_chat_keep_image_preview") {
+      if (++copyAttempts === 1) return new Promise((_resolve, reject) => { rejectCopy = reject; });
+      return "C:/safe/screenshot.png";
+    }
+    return null;
+  });
+  sessionConversation.send.mockResolvedValue(true);
+  try {
+    await act(async () => render(true));
+    await act(async () => inputProps(container).onChange({ target: { value: "Draft with attachment" } }));
+    await act(async () => inputProps(container).onPaste({
+      clipboardData: { items: [{ kind: "file", type: "image/png" }], getData: () => "" }, preventDefault: vi.fn(),
+    }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = submit(); });
+    await act(async () => render(false));
+    await act(async () => render(true));
+    await act(async () => { await submit(); });
+    expect(copyAttempts).toBe(1);
+    await act(async () => render(false));
+    await act(async () => { rejectCopy(new Error("fixture preview copy failed")); await pending; });
+    await act(async () => render(true));
+    expect(inputProps(container).value).toBe("Draft with attachment");
+    expect(container.textContent).toContain("screenshot.png");
+    expect(allNodes(container).filter(node => node.attributes.role === "alert" &&
+      node.textContent.includes("fixture preview copy failed"))).toHaveLength(1);
+    await act(async () => { await submit(); });
+    expect(sessionConversation.send).toHaveBeenCalledOnce();
+    expect(inputProps(container).value).toBe("");
+    expect(container.textContent).not.toContain("fixture preview copy failed");
+  } finally {
+    await act(async () => root.unmount());
+    removeConversationDraft("session", sessionId);
+  }
 });
 
 it.each(["thread", "session"] as const)("waits for image previews in the %s composer and preserves later draft edits", async kind => {
