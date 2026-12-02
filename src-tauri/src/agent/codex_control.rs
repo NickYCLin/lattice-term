@@ -343,6 +343,7 @@ impl CodexControl {
         thread_id: &str,
         text: &str,
         authorized: impl Fn() -> bool,
+        before_send: impl FnOnce(),
     ) -> Result<(), String> {
         let deadline = Instant::now() + RPC_TIMEOUT;
         let mut client = self
@@ -371,6 +372,7 @@ impl CodexControl {
         if !authorized() {
             return Err("This session is not under active MCP control.".into());
         }
+        before_send();
         client
             .send(
                 json!({"id":100,"method":"thread/queue/add","params":{
@@ -881,14 +883,22 @@ mod tests {
             control.snapshot(Some(thread_id)).unwrap().unwrap().state,
             State::Idle
         );
+        let unexpected_send = || panic!("a rejected request must not mark the turn started");
         assert!(control
-            .send(OTHER, "must not create another conversation", || true)
+            .send(
+                OTHER,
+                "must not create another conversation",
+                || true,
+                unexpected_send
+            )
             .is_err());
-        assert!(control.send(thread_id, "not authorized", || false).is_err());
+        assert!(control
+            .send(thread_id, "not authorized", || false, unexpected_send)
+            .is_err());
         profile.revalidate(&context).unwrap();
         let prompt = "latticeterm native control probe";
         control
-            .send(thread_id, prompt, || true)
+            .send(thread_id, prompt, || true, || {})
             .expect("same-thread native queue");
         let request = fixture
             .received
@@ -904,7 +914,12 @@ mod tests {
             State::Working
         );
         assert!(control
-            .send(thread_id, "must not steer an active turn", || true)
+            .send(
+                thread_id,
+                "must not steer an active turn",
+                || true,
+                unexpected_send
+            )
             .is_err());
         fixture.release.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(12);
@@ -985,7 +1000,12 @@ mod tests {
         let thread_id = opened["thread"]["id"].as_str().unwrap().to_owned();
         drop(client);
         original
-            .send(&thread_id, "persist the owned fixture thread", || true)
+            .send(
+                &thread_id,
+                "persist the owned fixture thread",
+                || true,
+                || {},
+            )
             .unwrap();
         let request = fixture
             .received
@@ -1044,7 +1064,9 @@ mod tests {
         }
         profile.revalidate(&context).unwrap();
         let prompt = "same TUI thread native MCP probe";
-        control.send(&snapshot.thread_id, prompt, || true).unwrap();
+        control
+            .send(&snapshot.thread_id, prompt, || true, || {})
+            .unwrap();
         let request = fixture
             .received
             .recv_timeout(Duration::from_secs(12))
@@ -1123,6 +1145,7 @@ mod tests {
                 &snapshot.thread_id,
                 "cancel this owned fixture turn",
                 || true,
+                || {},
             )
             .unwrap();
         fixture

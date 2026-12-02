@@ -10038,9 +10038,6 @@ fn send_prompt_bytes_locked(
     if !prompt_grant_matches(&entry, grant) || entry.stopping.load(Ordering::Acquire) {
         return Err("This session is not under active MCP control.".to_string());
     }
-    // Native app-server submissions bypass record_sent_input. Unknown write
-    // outcomes also need an official completion before another fallback.
-    mark_terminal_turn_started(&entry);
     #[cfg(windows)]
     if let Some(control) = entry.codex_control.as_ref().filter(|_| {
         grant.is_some() || (bytes.starts_with(b"\x1b[200~") && bytes.ends_with(b"\x1b[201~\r"))
@@ -10060,14 +10057,19 @@ fn send_prompt_bytes_locked(
             .and_then(|bytes| bytes.strip_suffix(b"\x1b[201~\r"))
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
             .ok_or_else(|| "The MCP prompt has invalid framing.".to_string())?;
-        let result = control.send(&thread_id, text, || {
-            registry
-                .get(session_id)
-                .is_ok_and(|current| Arc::ptr_eq(&current, &entry))
-                && !entry.stopping.load(Ordering::Acquire)
-                && prompt_grant_matches(&entry, grant)
-                && (grant.is_none() || mcp_input_profile_valid(&entry))
-        });
+        let result = control.send(
+            &thread_id,
+            text,
+            || {
+                registry
+                    .get(session_id)
+                    .is_ok_and(|current| Arc::ptr_eq(&current, &entry))
+                    && !entry.stopping.load(Ordering::Acquire)
+                    && prompt_grant_matches(&entry, grant)
+                    && (grant.is_none() || mcp_input_profile_valid(&entry))
+            },
+            || mark_terminal_turn_started(&entry),
+        );
         if let Err(error) = result {
             if grant.is_some() && error == codex_control::CONTROL_OUTCOME_UNKNOWN {
                 entry
@@ -10097,6 +10099,7 @@ fn send_prompt_bytes_locked(
         }
         needs_codex_mcp_submit(cfg!(windows), &summary.definition_id, grant, bytes)
     };
+    mark_terminal_turn_started(&entry);
     if !codex_submit {
         return send_bytes_locked(sink, registry, session_id, bytes);
     }
