@@ -1,9 +1,11 @@
 import type { SessionConversationMessage } from "./useSessionConversation";
+import { maskNativeText } from "./nativeRecords";
 
 export interface SessionSubmittedPrompt {
   id: number;
   text: string;
   occurrence: number;
+  seenRecords: ReadonlySet<string>;
 }
 
 const empty: SessionSubmittedPrompt[] = [];
@@ -12,6 +14,33 @@ const snapshots = new Map<string, SessionConversationMessage[]>();
 const listeners = new Set<() => void>();
 let nextId = 0;
 const normalize = (text: string) => text.replace(/\r\n?/g, "\n").trimEnd();
+const transcriptText = (text: string) => maskNativeText(normalize(text).trimStart());
+
+function recordKey(message: SessionConversationMessage): string | undefined {
+  if (message.record) return `record:${message.record.id}`;
+  if (message.nativeMessageId) return `message:${message.nativeMessageId}`;
+  return undefined;
+}
+
+function matchingRecords(messages: SessionConversationMessage[], text: string) {
+  const keyed = new Set<string>();
+  let unkeyed = 0;
+  for (const message of messages) {
+    if (message.role !== "user" || message.tool || transcriptText(message.text) !== text) continue;
+    const key = recordKey(message);
+    if (key === undefined) unkeyed += 1;
+    else keyed.add(key);
+  }
+  return { keyed, unkeyed };
+}
+
+function submissionBaseline(text: string, messages: SessionConversationMessage[], pending: SessionSubmittedPrompt[]) {
+  const match = transcriptText(text);
+  const { keyed, unkeyed } = matchingRecords(messages, match);
+  const occurrence = Math.max(unkeyed, ...pending.filter(prompt => transcriptText(prompt.text) === match)
+    .map(prompt => prompt.occurrence)) + 1;
+  return { occurrence, seenRecords: keyed };
+}
 
 export function sessionSubmittedPrompts(sessionId: string): SessionSubmittedPrompt[] {
   return receipts.get(sessionId) ?? empty;
@@ -31,17 +60,28 @@ function update(sessionId: string, prompts: SessionSubmittedPrompt[]) {
 export function recordSessionSubmission(sessionId: string, text: string, messages: SessionConversationMessage[]) {
   snapshots.set(sessionId, messages);
   const pending = sessionSubmittedPrompts(sessionId);
-  const existing = messages.filter(message => message.role === "user" && normalize(message.text) === normalize(text)).length;
-  const occurrence = Math.max(existing, ...pending.filter(prompt => normalize(prompt.text) === normalize(text)).map(prompt => prompt.occurrence)) + 1;
-  update(sessionId, [...pending, { id: ++nextId, text, occurrence }]);
+  update(sessionId, [...pending, { id: ++nextId, text, ...submissionBaseline(text, messages, pending) }]);
 }
 
 export function reconcileSessionSubmissions(sessionId: string, messages: SessionConversationMessage[]) {
   const pending = sessionSubmittedPrompts(sessionId);
   if (pending.length === 0) return;
   snapshots.set(sessionId, messages);
-  const remaining = pending.filter(prompt => messages.filter(message => message.role === "user"
-    && normalize(message.text) === normalize(prompt.text)).length < prompt.occurrence);
+  const matches = new Map<string, ReturnType<typeof matchingRecords>>();
+  const claimed = new Set<string>();
+  const remaining = pending.filter(prompt => {
+    const text = transcriptText(prompt.text);
+    let matching = matches.get(text);
+    if (!matching) {
+      matching = matchingRecords(messages, text);
+      matches.set(text, matching);
+    }
+    if (matching.unkeyed >= prompt.occurrence) return false;
+    const key = [...matching.keyed].find(record => !prompt.seenRecords.has(record) && !claimed.has(record));
+    if (key === undefined) return true;
+    claimed.add(key);
+    return false;
+  }).map(prompt => claimed.size === 0 ? prompt : { ...prompt, seenRecords: new Set([...prompt.seenRecords, ...claimed]) });
   if (remaining.length !== pending.length) update(sessionId, remaining);
 }
 
@@ -51,13 +91,9 @@ export function replaceSessionSubmission(sessionId: string, previous: string, te
   if (index < 0) return;
   const next = [...pending];
   if (text === null) next.splice(index, 1);
-  else {
-    const existing = (snapshots.get(sessionId) ?? []).filter(message => message.role === "user"
-      && normalize(message.text) === normalize(text)).length;
-    const occurrence = Math.max(existing, ...pending.filter((prompt, position) => position !== index
-      && normalize(prompt.text) === normalize(text)).map(prompt => prompt.occurrence)) + 1;
-    next[index] = { ...next[index], text, occurrence };
-  }
+  else if (transcriptText(previous) === transcriptText(text)) next[index] = { ...next[index], text };
+  else next[index] = { ...next[index], text, ...submissionBaseline(text, snapshots.get(sessionId) ?? [],
+    pending.filter((_, position) => position !== index)) };
   update(sessionId, next);
 }
 

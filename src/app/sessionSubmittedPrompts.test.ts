@@ -23,6 +23,27 @@ describe("session submission receipts", () => {
     expect(sessionSubmittedPrompts("receipt-repeat")).toEqual([]);
   });
 
+  it("matches new native records even when older identical messages leave the bounded snapshot", () => {
+    const recorded = (nativeMessageId: string) => ({ ...user("same"), nativeMessageId });
+    const original = [recorded("older"), recorded("retained")];
+    recordSessionSubmission("receipt-window", "same", original);
+    recordSessionSubmission("receipt-window", "same", original);
+    reconcileSessionSubmissions("receipt-window", [recorded("retained"), recorded("first")]);
+    expect(sessionSubmittedPrompts("receipt-window")).toHaveLength(1);
+    reconcileSessionSubmissions("receipt-window", [recorded("first")]);
+    expect(sessionSubmittedPrompts("receipt-window")).toHaveLength(1);
+    reconcileSessionSubmissions("receipt-window", [recorded("second")]);
+    expect(sessionSubmittedPrompts("receipt-window")).toEqual([]);
+  });
+
+  it("matches the transcript's trimmed and redacted text without changing the sent text", () => {
+    const text = "  測試值 token=fixture-only\r\n請檢查  ";
+    recordSessionSubmission("receipt-normalized", text, []);
+    expect(sessionSubmittedPrompts("receipt-normalized")[0].text).toBe(text);
+    reconcileSessionSubmissions("receipt-normalized", [user("測試值 [REDACTED]\n請檢查")]);
+    expect(sessionSubmittedPrompts("receipt-normalized")).toEqual([]);
+  });
+
   it("only hides the queued copies, not an identical message already dispatched", () => {
     recordSessionSubmission("receipt-dispatch", "same", []);
     recordSessionSubmission("receipt-dispatch", "same", []);
