@@ -1037,7 +1037,16 @@ export function useAgentChat(
     changeThreads(() => snapshot);
   }, []);
   const removeQueued = useCallback((id: string, inputId: string) => {
-    changeThreads(current => current.map(thread => thread.id === id ? removeQueuedInput(thread, inputId) : thread));
+    const current = threadsRef.current;
+    const thread = current.find(entry => entry.id === id);
+    if (!thread?.pendingInputs?.some(input => input.id === inputId)) return;
+    const next = { ...removeQueuedInput(thread, inputId), queueProblem: null };
+    const snapshot = current.map(entry => entry.id === id ? next : entry);
+    if (typeof localStorage !== "undefined" && !saveStoredThreads(localStorage, snapshot, [id])) {
+      changeThreads(threads => threads.map(entry => entry.id === id ? { ...entry, queuePaused: true, queueProblem: "storage" } : entry));
+      return;
+    }
+    changeThreads(() => snapshot);
   }, []);
   const editQueued = useCallback((id: string, expected: QueuedChatInput, prompt: string) => {
     const current = threadsRef.current;

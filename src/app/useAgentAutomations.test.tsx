@@ -9,7 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
-import type { ChatEventEnvelope } from "./agentChat";
+import { loadStoredThreads, type ChatEventEnvelope } from "./agentChat";
 import { fakeSession, fakeThread } from "./testFixtures/agentApis";
 
 let chatListener: ((event: { payload: ChatEventEnvelope }) => void) | null = null;
@@ -295,6 +295,50 @@ describe("useAgentAutomations", () => {
       vi.stubGlobal("localStorage", previousStorage);
     }
     await act(async () => { current().removeThread(id); reactRoot.unmount(); });
+  });
+
+  it("keeps a cancellation pending until the queue is saved and pauses on storage failure", async () => {
+    invoke.mockClear();
+    const { createRoot } = await import("react-dom/client");
+    const { ChatRuntime } = await import("./ChatRuntime");
+    type Api = import("./ChatRuntime").ChatRuntimeApi;
+    const root = createRoot(installFakeDom() as unknown as Element);
+    let api!: Api;
+    let blocked = false;
+    const stored = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { if (blocked) throw new Error("quota"); stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    };
+    const previousStorage = globalThis.localStorage;
+    vi.stubGlobal("localStorage", storage);
+    try {
+      await act(async () => root.render(React.createElement(ChatRuntime, { locale: "en", onChange: next => { api = next; } })));
+      let id!: string;
+      await act(async () => {
+        id = api.chat.createThread({ definitionId: "codex", workingDirectory: "", permission: "ask", model: "" }).id;
+        await api.chat.send(id, "in progress");
+        api.chat.enqueue(id, "please cancel", []);
+        api.chat.enqueue(id, "keep queued", []);
+      });
+      const thread = () => api.chat.threads.find(item => item.id === id)!;
+      const [cancelled, retained] = thread().pendingInputs!;
+      blocked = true;
+      await act(async () => api.chat.removeQueued(id, cancelled.id));
+      expect(thread().pendingInputs).toEqual([cancelled, retained]);
+      expect(thread()).toMatchObject({ queuePaused: true, queueProblem: "storage" });
+      await act(async () => chatListener!({ payload: { threadId: id, turnId: thread().runningTurnId!,
+        event: { kind: "finished", error: null, nativeSessionId: null, usage: null, costUsd: null, durationMs: null } } }));
+      expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(1);
+      blocked = false;
+      await act(async () => api.chat.removeQueued(id, cancelled.id));
+      expect(thread()).toMatchObject({ pendingInputs: [retained], queuePaused: true, queueProblem: null });
+      expect(loadStoredThreads(storage).find(item => item.id === id)?.pendingInputs).toEqual([retained]);
+    } finally {
+      await act(async () => root.unmount());
+      vi.stubGlobal("localStorage", previousStorage);
+    }
   });
 
   it("a run started right after its thread is created still reaches the backend", async () => {
