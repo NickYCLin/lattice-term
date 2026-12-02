@@ -546,16 +546,18 @@ it("waits for an in-flight snapshot before starting an explicitly requested refr
   }
 });
 
-it("keeps the last readable snapshot and truncation notice when a retry fails", async () => {
+it("keeps the last readable snapshot and read error until a retry succeeds", async () => {
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);
   let reads = 0;
+  let finishRetry!: (value: SessionConversationSnapshot) => void;
+  const retry = new Promise<SessionConversationSnapshot>(resolve => { finishRetry = resolve; });
   invoke.mockImplementation((command: string) => {
     if (command === "agent_session_approval" || command === "agent_session_goal") return Promise.resolve(null);
     reads += 1;
     return reads === 1
       ? Promise.resolve({ ...snapshot([{ role: "assistant", text: "retained" }]), truncated: true, diagnostics: { skippedRows: 2, reasons: { malformed: 2 }, partial: true } })
-      : Promise.reject(new Error("read failed"));
+      : reads === 4 ? retry : Promise.reject(new Error("read failed"));
   });
   let api!: ReturnType<typeof useSessionConversation>;
   const agents = fakeAgentApi();
@@ -573,8 +575,19 @@ it("keeps the last readable snapshot and truncation notice when a retry fails", 
     expect(api.truncated).toBe(true);
     expect(api.diagnostics?.skippedRows).toBe(2);
     expect(api.readError).toBe("read failed");
-    await act(async () => { root.unmount(); });
-  } finally { vi.useRealTimers(); vi.clearAllMocks(); }
+    await act(async () => api.refresh());
+    expect(api.loading).toBe(true);
+    expect(api.readError).toBe("read failed");
+    expect(api.messages[0].text).toBe("retained");
+    await act(async () => { finishRetry(snapshot([{ role: "assistant", text: "recovered" }])); });
+    expect(api.loading).toBe(false);
+    expect(api.readError).toBeNull();
+    expect(api.messages[0].text).toBe("recovered");
+  } finally {
+    await act(async () => root.unmount());
+    finishRetry(snapshot());
+    vi.useRealTimers(); vi.clearAllMocks();
+  }
 });
 
 it("does not process CLI repaint events when the conversation does not show terminal output", async () => {

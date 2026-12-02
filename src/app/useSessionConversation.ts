@@ -175,8 +175,8 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
       setProgress(undefined);
       setNativeTools(false);
       setNativeCommandPending(false);
+      setReadError(null);
     }
-    setReadError(null);
     setLoading(true);
     setSlow(false);
     const slowTimer = setTimeout(() => { if (!disposed) setSlow(true); }, 8000);
