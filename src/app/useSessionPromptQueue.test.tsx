@@ -105,3 +105,31 @@ it("does not let a previous session's save invalidate the current session's queu
     expect(readQueue.mock.calls.map(([id]) => id)).toEqual(["first", "second"]);
   } finally { await act(async () => root.unmount()); }
 });
+
+it("allows a different session to save while the previous session is still saving", async () => {
+  const root = createRoot(installFakeDom() as unknown as Element);
+  const prompt: AgentQueuedPrompt = { id: "one", text: "original", data: "expected", editable: true };
+  let finishFirst!: (changed: boolean) => void;
+  let finishSecond!: (changed: boolean) => void;
+  const editQueuedPrompt = vi.fn().mockImplementation((id: string) => new Promise<boolean>(resolve => {
+    if (id === "first") finishFirst = resolve;
+    else finishSecond = resolve;
+  }));
+  const agents = fakeAgentApi({ readQueue: vi.fn().mockResolvedValue([prompt]), editQueuedPrompt });
+  let api!: ReturnType<typeof useSessionPromptQueue>;
+  let firstSave!: Promise<boolean>;
+  let secondSave!: Promise<boolean>;
+  function Probe({ id }: { id: string }) { api = useSessionPromptQueue(id, agents); return null; }
+  try {
+    await act(async () => root.render(<Probe id="first" />));
+    await act(async () => { firstSave = api.save(prompt, "first edit"); });
+    await act(async () => root.render(<Probe id="second" />));
+    expect(api.editing).toBe(false);
+    await act(async () => { secondSave = api.save(prompt, null); });
+    expect(editQueuedPrompt).toHaveBeenLastCalledWith("second", prompt, null);
+    await act(async () => { finishFirst(true); await firstSave; });
+    expect(api.editing).toBe(true);
+    await act(async () => { finishSecond(true); expect(await secondSave).toBe(true); });
+    expect(api.editing).toBe(false);
+  } finally { await act(async () => root.unmount()); }
+});

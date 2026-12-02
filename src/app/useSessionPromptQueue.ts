@@ -8,7 +8,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
   const readRevision = useRef(0);
-  const saving = useRef(false);
+  const saving = useRef(new Set<string>());
   const active = useRef(sessionId);
   active.current = sessionId;
   const { readQueue, editQueuedPrompt } = agents;
@@ -35,18 +35,18 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     generation.current += 1;
     setPrompts([]);
     setError(null);
-    setEditing(false);
+    setEditing(saving.current.has(sessionId));
     async function poll() {
       await refresh();
       if (!disposed) timer = setTimeout(() => void poll(), 1000);
     }
     if (enabled) void poll();
     return () => { disposed = true; generation.current += 1; clearTimeout(timer); };
-  }, [refresh, enabled]);
+  }, [refresh, enabled, sessionId]);
 
   const save = async (prompt: AgentQueuedPrompt, text: string | null): Promise<boolean> => {
-    if (saving.current) return false;
-    saving.current = true;
+    if (saving.current.has(sessionId)) return false;
+    saving.current.add(sessionId);
     const revision = ++generation.current;
     setEditing(true);
     try {
@@ -61,8 +61,8 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
       if (active.current === sessionId && revision === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
       throw reason;
     } finally {
-      saving.current = false;
-      if (active.current === sessionId && revision === generation.current) setEditing(false);
+      saving.current.delete(sessionId);
+      if (active.current === sessionId) setEditing(false);
     }
   };
   return { prompts, error, editing, refresh, save };
