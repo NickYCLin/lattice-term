@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hasDesktopBackend } from "./nativeRuntime";
-
 
 export interface PromptReadiness {
   writerHolder?: { kind: string; pid: number } | null;
@@ -42,51 +41,49 @@ export function usePromptReadiness(sessionId: string | null, enabled: boolean) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const refresh = useCallback(async () => {
-    if (!sessionId || !enabled || !hasDesktopBackend()) {
-      setValue(null);
-      setError(null);
-      return null;
-    }
-    try {
-      const { invoke } = await core();
-      const next = await invoke<PromptReadiness>("agent_prompt_readiness", { sessionId });
-      setValue(next);
-      setError(null);
-      return next;
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-      return null;
-    }
-  }, [sessionId, enabled]);
+  const reconcile = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
-    if (!enabled || !sessionId || !hasDesktopBackend()) {
-      setValue(null);
-      setError(null);
-      return;
+    setValue(null);
+    setError(null);
+    setPending(false);
+    if (!enabled || !sessionId || !hasDesktopBackend()) return;
+    let disposed = false;
+    let reconciling = false;
+    let revision = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    async function read(command: string) {
+      const request = ++revision;
+      try {
+        const { invoke } = await core();
+        if (disposed || revision !== request) return;
+        const next = await invoke<PromptReadiness>(command, { sessionId });
+        if (disposed || revision !== request) return;
+        setValue(next);
+        setError(null);
+      } catch (reason) {
+        if (!disposed && revision === request) setError(reason instanceof Error ? reason.message : String(reason));
+      }
     }
-    void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 5000);
-    return () => window.clearInterval(timer);
-  }, [sessionId, enabled, refresh]);
-
-  const reconcile = useCallback(async () => {
-    if (!sessionId || !hasDesktopBackend()) return null;
-    setPending(true);
-    try {
-      const { invoke } = await core();
-      const next = await invoke<PromptReadiness>("agent_reconcile_prompt", { sessionId });
-      setValue(next);
-      setError(null);
-      return next;
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-      return null;
-    } finally {
-      setPending(false);
+    async function poll() {
+      if (!reconciling) await read("agent_prompt_readiness");
+      if (!disposed) timer = setTimeout(() => { void poll(); }, 5000);
     }
-  }, [sessionId]);
+    reconcile.current = async () => {
+      if (reconciling || disposed) return;
+      reconciling = true;
+      setPending(true);
+      await read("agent_reconcile_prompt");
+      reconciling = false;
+      if (!disposed) setPending(false);
+    };
+    void poll();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      reconcile.current = async () => {};
+    };
+  }, [sessionId, enabled]);
 
-  return { value, error, pending, refresh, reconcile };
+  return { value, error, pending, reconcile: () => reconcile.current() };
 }
