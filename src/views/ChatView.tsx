@@ -216,6 +216,11 @@ export function ChatView({
   const sideSession = agents.sessions.find(session => session.sessionId === sideSessionId && !session.closedReason);
   const [sideThreadId, setSideThreadId] = useState<string | null>(null);
   const sideThread = chat.threads.find(thread => thread.id === sideThreadId);
+  const { setSideHistoryThreadId } = chat;
+  useEffect(() => {
+    setSideHistoryThreadId(sideThread?.id ?? null);
+    return () => setSideHistoryThreadId(null);
+  }, [sideThread?.id, setSideHistoryThreadId]);
   useEffect(() => {
     if (mode !== "threads") return;
     const key = (event: globalThis.KeyboardEvent) => {
@@ -858,9 +863,10 @@ export function ThreadPane({
 
   const running = thread.runningTurnId !== null;
   const pendingInputs = thread.pendingInputs ?? [];
-  const nativeRead = chat.nativeRead?.threadId === thread.id ? chat.nativeRead : null;
+  const nativeRead = chat.getNativeRead(thread.id);
   const removing = chat.pendingRemovals.has(thread.id);
-  const awaitingHistory = Boolean(thread.nativeHistorySource && !chat.historyReady) || Boolean(thread.continuedInSession) || Boolean(handoffPending);
+  const awaitingNativeHistory = !chat.isThreadHistoryReady(thread);
+  const awaitingHistory = awaitingNativeHistory || Boolean(thread.continuedInSession) || Boolean(handoffPending);
   const settingsLocked = removing || repositoryBusy || Boolean(thread.pendingOperation) || running || pendingInputs.length > 0 || awaitingHistory || pastingImage || steering;
   const directProxy = thread.provider === "cliproxyapi" && !thread.nativeSessionId;
   const cliInstalled = directProxy || installed.includes(thread.definitionId);
@@ -1281,14 +1287,14 @@ export function ThreadPane({
       <div className={`chat-workspace${toolsOpen ? " chat-workspace--tools" : ""}`}>
       <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onWheel={onWheel}>
         <div className="chat-messages__inner">
-          {(nativeRead || (thread.nativeHistorySource && !chat.historyReady)) && <ConversationReadProgress loading={Boolean(nativeRead?.loading) || Boolean(thread.nativeHistorySource && !chat.historyReady && !nativeRead?.error && !nativeRead?.ready)} error={nativeRead?.error} diagnostics={nativeRead?.diagnostics} onRetry={nativeRead?.refresh} />}
+          {(nativeRead || awaitingNativeHistory) && <ConversationReadProgress loading={Boolean(nativeRead?.loading) || (awaitingNativeHistory && !nativeRead?.error)} error={nativeRead?.error} diagnostics={nativeRead?.diagnostics} onRetry={nativeRead?.refresh} />}
           {sessionRead && <ConversationReadProgress loading={sessionRead.loading} error={sessionRead.error} diagnostics={sessionRead.diagnostics} onRetry={sessionRead.refresh} />}
           {thread.nativeHistorySource && !thread.runningTurnId && <p role="status">{t("native.readOnly")} · {t("history.stateUnknown")}</p>}
           {thread.nativeHistoryArchived && <p role="status">{t("history.nativeArchivedHint")}</p>}
           {thread.nativeSessionId && <NativeHistoryAccess threadId={thread.id} directory={thread.workingDirectory} />}
           {thread.historyTruncated && <p role="status">{t("history.truncated")}</p>}
           {thread.nativeSyncPending && !thread.runningTurnId && <p role="status">{t("history.syncPending")}</p>}
-          {thread.items.length === 0 && !nativeRead?.loading && !nativeRead?.error && !sessionRead?.loading && !sessionRead?.error && !(thread.nativeHistorySource && !chat.historyReady) && (
+          {thread.items.length === 0 && !nativeRead?.loading && !nativeRead?.error && !sessionRead?.loading && !sessionRead?.error && !awaitingNativeHistory && (
             <div className="chat-welcome">
               <h3>{t("chat.welcome.title", { assistant })}</h3>
               <p>

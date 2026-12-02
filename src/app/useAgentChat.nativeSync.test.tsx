@@ -76,6 +76,49 @@ it("opens an empty history mirror immediately, blocks sending until read and ret
   } finally { await act(async () => root.unmount()); }
 });
 
+it("keeps side and main history reads and send gates independent", async () => {
+  vi.useFakeTimers();
+  const container = installFakeDom();
+  vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("removeEventListener", () => {});
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const reads = new Map<string, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>();
+  invoke.mockImplementation((command, args) => command === "agent_chat_local_history_snapshot"
+    ? new Promise((resolve, reject) => reads.set(args.nativeSessionId, { resolve, reject }))
+    : Promise.resolve(command === "agent_chat_supported" ? ["codex"] : undefined));
+  const history = { entries: [], profileKey: "[]" } as unknown as NativeHistory;
+  let chat!: AgentChatApi;
+  function Probe() { chat = useAgentChat(); return null; }
+  const root = createRoot(container as unknown as Element);
+  const open = (nativeSessionId: string) => chat.importNativeConversation({ definitionId: "codex", nativeSessionId,
+    workingDirectory: "/work", title: nativeSessionId, accountProfileId: null, messages: [] });
+  const snapshot = { messages: [{ role: "user", text: "Earlier message" }], truncated: false };
+  try {
+    await act(async () => root.render(<NativeHistoryContext.Provider value={history}><Probe /></NativeHistoryContext.Provider>));
+    let side!: ChatThread;
+    let main!: ChatThread;
+    await act(async () => {
+      side = open("side");
+      chat.setSideHistoryThreadId(side.id);
+      main = open("main");
+    });
+    expect([...reads.keys()].sort()).toEqual(["main", "side"]);
+    await act(async () => reads.get("main")!.resolve(snapshot));
+    await act(async () => reads.get("side")!.reject(new Error("side disk busy")));
+    expect(chat.isThreadHistoryReady(main)).toBe(true);
+    expect(chat.isThreadHistoryReady(side)).toBe(false);
+    await expect(chat.send(side.id, "not ready")).rejects.toMatchObject({ reason: "side disk busy" });
+    await act(async () => chat.getNativeRead(side.id)!.refresh());
+    await act(async () => { open("new-main"); });
+    await act(async () => reads.get("side")!.resolve(snapshot));
+    expect(chat.isThreadHistoryReady(side)).toBe(true);
+    expect(chat.historyReady).toBe(false);
+    expect(chat.getThread(side.id)?.items).toHaveLength(1);
+    await act(async () => chat.send(side.id, "ready"));
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("automatically retries a failed native history read without sending or forking", async () => {
   vi.useFakeTimers();
   const container = installFakeDom();

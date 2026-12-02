@@ -21,7 +21,7 @@ import { NativeHistoryContext, type NativeHistory } from "../app/useNativeConver
 import type { LocalConversation } from "../app/localConversationSessions";
 import { I18nProvider } from "../i18n";
 import { loadCatalogue } from "../i18n/catalog";
-import { ChatView } from "./ChatView";
+import { ChatView, ThreadPane } from "./ChatView";
 import { createAutomation, emptyAutomationDraft } from "../app/agentAutomations";
 import { CLI_PROXY_SETTINGS_KEY } from "../app/cliProxyApi";
 
@@ -167,6 +167,22 @@ describe("ChatView", () => {
     expect(html).toContain("disk busy");
     expect(html).toContain("重新讀取");
     expect(html).not.toContain('class="chat-welcome"');
+  });
+
+  it("only shows loading in the pane whose native history is still pending", () => {
+    const main = fakeThread({ id: "main", nativeSessionId: "main-native", nativeHistorySource: true });
+    const side = fakeThread({ id: "side", nativeSessionId: "side-native", nativeHistorySource: true });
+    for (const pending of [main, side]) {
+      const chat = fakeChatApi({ threads: [main, side], activeThreadId: main.id, historyReady: pending !== main,
+        isThreadHistoryReady: thread => thread.id !== pending.id });
+      for (const thread of [main, side]) {
+        const html = renderToStaticMarkup(<I18nProvider locale="zh-TW"><ThreadPane thread={thread} chat={chat}
+          installed={["codex"]} definitions={[fakeDefinition()]} cliLabel={() => "Codex"} tag="" accountProfiles={[]} theme="dark" />
+        </I18nProvider>);
+        expect(html.includes('role="progressbar"')).toBe(thread === pending);
+        expect(html.includes('class="chat-welcome"')).toBe(thread !== pending);
+      }
+    }
   });
 
   it("omits sent image filename chips and keeps ordinary attachment names", () => {

@@ -4,7 +4,7 @@ import { runtimeIdentity } from "./chatRuntimeStatus";
 import type { NativeChatAction } from "./chatNativeActions";
 import { isNativeHistoryMirror, refreshNativeHistoryMirror } from "./nativeHistoryMirror";
 import { NativeHistoryGateError, nativeHistoryReadyKey } from "./nativeHistoryGate";
-import { useNativeHistory, useNativeConversationMessages } from "./useNativeConversations";
+import { useNativeHistory, useNativeConversationMessages, type NativeHistory } from "./useNativeConversations";
 import { dismissNativeConversation, restoreNativeConversation } from "./nativeConversationDismissals";
 import { removeConversationDraft } from "./useConversationDraft";
 /**
@@ -132,7 +132,10 @@ export interface AgentChatApi {
   dismissRemovalError: () => void;
   archivedReceipt: { title: string; pending: boolean; error: string | null } | null;
   undoArchive: () => Promise<void>;
-  nativeRead: { diagnostics?: import("./nativeReadDiagnostics").NativeReadDiagnostics; threadId: string; ready: boolean; loading: boolean; error: string | null; refresh: () => void } | null;
+  nativeRead: ChatNativeRead | null;
+  getNativeRead: (id: string) => ChatNativeRead | null;
+  isThreadHistoryReady: (thread: ChatThread) => boolean;
+  setSideHistoryThreadId: (id: string | null) => void;
   /** True when send() may proceed for the active native-history thread. */
   historyReady: boolean;
   threads: ChatThread[];
@@ -265,6 +268,46 @@ function sessionCommandKey(name: string, input: string): string | null {
 }
 
 
+interface ChatNativeRead {
+  diagnostics?: import("./nativeReadDiagnostics").NativeReadDiagnostics;
+  threadId: string;
+  ready: boolean;
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
+function useChatNativeRead(
+  thread: ChatThread | undefined,
+  history: NativeHistory | null,
+  profileKey: string,
+  readyThreads: Set<string>,
+  changeThreads: (update: (current: ChatThread[]) => ChatThread[]) => void,
+) {
+  const entry = useMemo(() => thread && history
+    ? history.entries.find(candidate => candidate.definitionId === thread.definitionId && candidate.profileId === thread.accountProfileId && candidate.nativeSessionId === thread.nativeSessionId)
+      ?? { definitionId: thread.definitionId, profileId: thread.accountProfileId, nativeSessionId: thread.nativeSessionId!,
+        title: thread.title, workingDirectory: thread.workingDirectory, resumable: false, updatedAt: 0, archived: thread.nativeHistoryArchived }
+    : null, [history?.entries, thread?.definitionId, thread?.accountProfileId, thread?.nativeSessionId, thread?.title, thread?.workingDirectory, thread?.nativeHistoryArchived]);
+  const { value, busy, error, refresh } = useNativeConversationMessages(entry, profileKey);
+  const threadId = thread?.id;
+  const readyKey = thread && nativeHistoryReadyKey(thread.id, thread.nativeSessionId, thread.accountProfileId, profileKey);
+  useEffect(() => {
+    if (!threadId || !entry || !value || !readyKey) return;
+    changeThreads(current => {
+      const old = current.find(candidate => candidate.id === threadId);
+      if (!old) return current;
+      const next = refreshNativeHistoryMirror(old, entry, value);
+      return next === old ? current : current.map(candidate => candidate.id === threadId ? next : candidate);
+    });
+    readyThreads.add(readyKey);
+  }, [entry, value, threadId, readyKey, readyThreads, changeThreads]);
+  const read = useMemo<ChatNativeRead | null>(() => threadId ? {
+    threadId, ready: value !== null, loading: !value && (busy || !error), error, refresh, diagnostics: value?.diagnostics,
+  } : null, [threadId, value, busy, error, refresh]);
+  return { read, readyKey: value ? readyKey : undefined, value };
+}
+
 export function useAgentChat(
   completionSound: NotificationSoundChoice = "off",
   completionVolume = 60,
@@ -348,29 +391,30 @@ export function useAgentChat(
   }, []);
 
   const nativeHistory = useNativeHistory();
+  const [sideHistoryThreadId, setSideHistoryThreadId] = useState<string | null>(null);
   const mirror = threads.find(thread => thread.id === activeThreadId && isNativeHistoryMirror(thread) && !thread.runningTurnId);
-  const nativeEntry = nativeHistory && mirror
-    ? nativeHistory.entries.find(entry => entry.definitionId === mirror.definitionId && entry.profileId === mirror.accountProfileId && entry.nativeSessionId === mirror.nativeSessionId)
-      ?? { definitionId: mirror.definitionId, profileId: mirror.accountProfileId, nativeSessionId: mirror.nativeSessionId!,
-        title: mirror.title, workingDirectory: mirror.workingDirectory, resumable: false, updatedAt: 0, archived: mirror.nativeHistoryArchived }
-    : null;
-  const nativeMessages = useNativeConversationMessages(nativeEntry, nativeHistory?.profileKey ?? "[]");
+  const sideMirror = sideHistoryThreadId === activeThreadId ? undefined
+    : threads.find(thread => thread.id === sideHistoryThreadId && isNativeHistoryMirror(thread) && !thread.runningTurnId);
   const readyNativeThreads = useRef(new Set<string>());
-  const nativeReadProfileKey = useRef(nativeHistory?.profileKey ?? "[]");
-  nativeReadProfileKey.current = nativeHistory?.profileKey ?? "[]";
+  const profileKey = nativeHistory?.profileKey ?? "[]";
+  const nativeReadProfileKey = useRef(profileKey);
+  nativeReadProfileKey.current = profileKey;
+  const mainHistory = useChatNativeRead(mirror, nativeHistory, profileKey, readyNativeThreads.current, changeThreads);
+  const sideHistory = useChatNativeRead(sideMirror, nativeHistory, profileKey, readyNativeThreads.current, changeThreads);
+  const nativeRead = mainHistory.read;
+  const sideNativeRead = sideHistory.read;
+  const getNativeRead = useCallback((id: string) => nativeRead?.threadId === id ? nativeRead
+    : sideNativeRead?.threadId === id ? sideNativeRead : null, [nativeRead, sideNativeRead]);
+  const currentNativeRead = useRef(getNativeRead);
+  currentNativeRead.current = getNativeRead;
   const isHistoryReady = useCallback((thread: ChatThread) => !thread.nativeHistorySource || readyNativeThreads.current.has(nativeHistoryReadyKey(
     thread.id, thread.nativeSessionId, thread.accountProfileId, nativeReadProfileKey.current,
   )), []);
-  useEffect(() => {
-    if (!nativeEntry || !nativeMessages.value || !mirror) return;
-    readyNativeThreads.current.add(nativeHistoryReadyKey(mirror.id, mirror.nativeSessionId, mirror.accountProfileId, nativeReadProfileKey.current));
-    changeThreads(current => {
-      const old = current.find(thread => thread.id === mirror.id);
-      if (!old) return current;
-      const next = refreshNativeHistoryMirror(old, nativeEntry, nativeMessages.value!);
-      return next === old ? current : current.map(thread => thread.id === old.id ? next : thread);
-    });
-  }, [nativeMessages.value, nativeEntry?.title, nativeEntry?.archived, mirror?.id, changeThreads]);
+  const isThreadHistoryReady = useCallback((thread: ChatThread) => {
+    if (isHistoryReady(thread)) return true;
+    const key = nativeHistoryReadyKey(thread.id, thread.nativeSessionId, thread.accountProfileId, profileKey);
+    return key === mainHistory.readyKey || key === sideHistory.readyKey;
+  }, [isHistoryReady, profileKey, mainHistory.readyKey, sideHistory.readyKey]);
 
   // Persist a little after the last change so a streaming reply does not
   // rewrite storage on every token.
@@ -873,7 +917,7 @@ export function useAgentChat(
     if (nativeAction && (thread.definitionId !== "codex" || (thread.provider === "cliproxyapi" && !thread.nativeSessionId))) throw new Error("This source does not expose the requested native operation.");
     if (handingOffThreads.current.has(id) || thread.continuedInSession) throw new Error("This conversation is held by a terminal session. Return after it closes before sending.");
     if (!isHistoryReady(thread)) {
-      throw new NativeHistoryGateError(mirror?.id === id ? nativeMessages.error : null);
+      throw new NativeHistoryGateError(currentNativeRead.current(id)?.error);
     }
     const turnId = crypto.randomUUID();
     const next = nativeAction ? { ...thread, runningTurnId: turnId, activeOperation: nativeAction.kind, updatedAt: Date.now() }
@@ -1110,7 +1154,7 @@ export function useAgentChat(
       // React effect replays must not start the same queued turn twice.
       void send(thread.id, next.prompt, next.attachments, next.profileConfigPath, next.id, next.mentions ?? []);
     }
-  }, [threads, send, pendingHandoffs, pendingRemovals, isHistoryReady, mirror?.id, nativeMessages.value]);
+  }, [threads, send, pendingHandoffs, pendingRemovals, isHistoryReady, mainHistory.value, sideHistory.value]);
 
   const delegate = useCallback(
     (parentId: string, definitionId: ChatDefinitionId, prompt: string, withContext: boolean, attachments: readonly ChatAttachment[] = []) => {
@@ -1268,13 +1312,8 @@ export function useAgentChat(
     // Only the set of open remote subtasks matters, not every keystroke.
   }, [threads.map((thread) => (thread.remote && thread.runningTurnId ? thread.id : "")).join(), changeThreads]);
 
-  if (mirror && nativeMessages.value) {
-    readyNativeThreads.current.add(nativeHistoryReadyKey(
-      mirror.id, mirror.nativeSessionId, mirror.accountProfileId, nativeReadProfileKey.current,
-    ));
-  }
   const activeThread = threads.find(thread => thread.id === activeThreadId);
-  const historyReady = !activeThread || isHistoryReady(activeThread);
+  const historyReady = !activeThread || isThreadHistoryReady(activeThread);
 
   return useMemo(
     () => ({
@@ -1284,9 +1323,10 @@ export function useAgentChat(
       archivedReceipt,
       undoArchive,
       threads,
-      nativeRead: mirror ? { diagnostics: nativeMessages.value?.diagnostics, threadId: mirror.id, ready: nativeMessages.value !== null,
-        loading: !nativeMessages.value && (nativeMessages.busy || !nativeMessages.error),
-        error: nativeMessages.error, refresh: nativeMessages.refresh } : null,
+      nativeRead,
+      getNativeRead,
+      isThreadHistoryReady,
+      setSideHistoryThreadId,
       historyReady,
       getThread: (id: string) => threadsRef.current.find(thread => thread.id === id),
       activeThreadId,
@@ -1332,11 +1372,9 @@ export function useAgentChat(
       dismissRemovalError,
       archivedReceipt,
       undoArchive,
-      mirror?.id,
-      nativeMessages.value,
-      nativeMessages.busy,
-      nativeMessages.error,
-      nativeMessages.refresh,
+      nativeRead,
+      getNativeRead,
+      isThreadHistoryReady,
       historyReady,
       importNative,
       activeThreadId,
