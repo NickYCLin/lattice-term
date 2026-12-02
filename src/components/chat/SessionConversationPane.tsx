@@ -136,7 +136,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     finally { forkLock.current = false; setForkWorking(false); }
   }
   const toolRows = useMemo(() => sessionToolRows(conversation.messages), [conversation.messages]);
-  const matches = search.trim() ? toolRows.flatMap(row => {
+  const matches = searchOpen && search.trim() ? toolRows.flatMap(row => {
     const alias = row.aliases.find(index => conversation.messages[Number(index)]?.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
     return alias === undefined ? [] : [Number(alias)];
   }) : [];

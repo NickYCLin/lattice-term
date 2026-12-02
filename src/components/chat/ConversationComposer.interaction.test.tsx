@@ -641,6 +641,32 @@ it("shows one history retry after a send is blocked and clears it after recovery
   } finally { await act(async () => root.unmount()); }
 });
 
+it("clears terminal search highlighting when the menu closes search", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  sessionConversation.messages = [{ role: "user", text: "Find this terminal prompt" }];
+  try {
+    await act(async () => root.render(<I18nProvider locale="en">
+      <SessionConversationPane session={fakeSession({ stateSource: "integration" })}
+        agents={fakeAgentApi()} onOpenTerminal={() => {}} onSessionReplaced={() => {}} />
+    </I18nProvider>));
+    const searchButton = allNodes(container).find(node => node.tagName === "BUTTON" && node.textContent === "Search conversation")!;
+    const searchInput = () => allNodes(container).find(node => node.attributes["aria-label"] === "Search conversation");
+    const highlightedCount = () => allNodes(container).filter(node => node.attributes.class === "chat-search__match").length;
+    await act(async () => onClick(searchButton)());
+    const input = searchInput()!;
+    const key = Object.keys(input).find(name => name.startsWith("__reactProps$"))!;
+    await act(async () => (input as unknown as Record<string, { onChange: (event: { target: { value: string } }) => void }>)[key]
+      .onChange({ target: { value: "terminal prompt" } }));
+    expect(highlightedCount()).toBe(1);
+    await act(async () => onClick(searchButton)());
+    expect(searchInput()).toBeUndefined();
+    expect(highlightedCount()).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("follows the bottom only after a terminal prompt is accepted", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
