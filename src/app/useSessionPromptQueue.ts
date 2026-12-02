@@ -4,7 +4,8 @@ import { replaceSessionSubmission } from "./sessionSubmittedPrompts";
 
 export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabled = true) {
   const [prompts, setPrompts] = useState<AgentQueuedPrompt[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [changeError, setChangeError] = useState<{ kind: "conflict" } | { kind: "failed"; detail: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
   const readRevision = useRef(0);
@@ -12,7 +13,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
   const active = useRef(sessionId);
   active.current = sessionId;
   const { readQueue, editQueuedPrompt } = agents;
-  const refresh = useCallback(async (preserveError = false) => {
+  const refresh = useCallback(async () => {
     if (!enabled) return;
     const revision = generation.current;
     const request = ++readRevision.current;
@@ -20,11 +21,11 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
       const next = await readQueue(sessionId);
       if (active.current === sessionId && revision === generation.current && request === readRevision.current) {
         setPrompts(next);
-        if (!preserveError) setError(null);
+        setReadError(null);
       }
     } catch (reason) {
       if (active.current === sessionId && revision === generation.current && request === readRevision.current) {
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setReadError(reason instanceof Error ? reason.message : String(reason));
       }
     }
   }, [readQueue, sessionId, enabled]);
@@ -34,7 +35,8 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     let timer: ReturnType<typeof setTimeout>;
     generation.current += 1;
     setPrompts([]);
-    setError(null);
+    setReadError(null);
+    setChangeError(null);
     setEditing(saving.current.has(sessionId));
     async function poll() {
       await refresh();
@@ -49,22 +51,25 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     saving.current.add(sessionId);
     const revision = ++generation.current;
     setEditing(true);
+    setChangeError(null);
     try {
       const changed = await editQueuedPrompt(sessionId, prompt, text);
       if (changed) replaceSessionSubmission(sessionId, prompt.id, text);
       if (active.current === sessionId && revision === generation.current) {
         if (changed && text === null) setPrompts(current => current.filter(item => item.id !== prompt.id));
-        setError(changed ? null : "queue-message-changed");
-        void refresh(!changed);
+        if (!changed) setChangeError({ kind: "conflict" });
+        void refresh();
       }
       return changed;
     } catch (reason) {
-      if (active.current === sessionId && revision === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
+      if (active.current === sessionId && revision === generation.current) {
+        setChangeError({ kind: "failed", detail: reason instanceof Error ? reason.message : String(reason) });
+      }
       throw reason;
     } finally {
       saving.current.delete(sessionId);
       if (active.current === sessionId) setEditing(false);
     }
   };
-  return { prompts, error, editing, refresh, save };
+  return { prompts, readError, changeError, editing, refresh, save };
 }

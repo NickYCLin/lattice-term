@@ -2,11 +2,12 @@ import { useState } from "react";
 import { conversationDraftHasInput, useConversationDraft } from "../../app/useConversationDraft";
 import { useI18n } from "../../i18n/context";
 
-export function QueuedPromptEditor({ draftId, text, disabled, onSave }: {
+export function QueuedPromptEditor({ draftId, text, disabled, onSave, showSaveError = true }: {
   draftId: string;
   text: string;
   disabled?: boolean;
   onSave: (text: string) => Promise<boolean>;
+  showSaveError?: boolean;
 }) {
   const { t } = useI18n();
   const { draft, setDraft, readDraft } = useConversationDraft("session", `queue:${draftId}`);
@@ -42,7 +43,7 @@ export function QueuedPromptEditor({ draftId, text, disabled, onSave }: {
         if (event.key === "Escape" && !saving) { event.preventDefault(); cancel(); }
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(); }
       }} />
-    {error && <p role="alert">{error}</p>}
+    {showSaveError && error && <p role="alert">{error}</p>}
     <div className="chat-queue__header">
       <button type="button" className="button button--primary button--sm" disabled={saving || disabled || !draft.trim()}
         onClick={() => void save()}>{t("common.save")}</button>

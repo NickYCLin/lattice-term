@@ -9,10 +9,11 @@ export function SessionPromptQueue({ sessionId, queue }: {
   queue: ReturnType<typeof useSessionPromptQueue>;
 }) {
   const { t } = useI18n();
-  if (queue.prompts.length === 0 && !queue.error) return null;
+  if (queue.prompts.length === 0 && !queue.readError && !queue.changeError) return null;
   return <section className="chat-queue session-prompt-queue" aria-label={t("chat.queue.title")}>
-    {queue.error && <p role="alert">{queue.error === "queue-message-changed"
-      ? t("sessionChat.queueChanged") : <>{t("sessionChat.queueReadError")} {queue.error}</>}</p>}
+    {queue.changeError ? <p role="alert">{queue.changeError.kind === "conflict"
+      ? t("sessionChat.queueChanged") : t("sessionChat.queueChangeError", { detail: queue.changeError.detail })}</p>
+      : queue.readError && <p role="alert">{t("sessionChat.queueReadError")} {queue.readError}</p>}
     {queue.prompts.length > 0 && <>
       <div className="chat-queue__header"><strong>{t("chat.queue.title")} ({queue.prompts.length})</strong>
         <span>{t("chat.queue.hint")}</span></div>
@@ -24,7 +25,7 @@ export function SessionPromptQueue({ sessionId, queue }: {
             {prompt.deliveryError && <small role="alert">{t("sessionChat.queueDeliveryError")} {prompt.deliveryError}</small>}
           </span>
           {prompt.editable ? <>
-            <QueuedPromptEditor draftId={sessionId + ":" + prompt.id} text={sent.text} disabled={queue.editing || Boolean(prompt.deliveryError)}
+            <QueuedPromptEditor draftId={sessionId + ":" + prompt.id} text={sent.text} disabled={queue.editing || Boolean(prompt.deliveryError)} showSaveError={false}
               onSave={text => queue.save(prompt, sessionPromptWithAttachments(text, files))} />
             <button type="button" className="icon-button icon-button--sm" disabled={queue.editing}
               aria-label={t("chat.queue.remove")} title={t("chat.queue.remove")}

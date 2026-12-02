@@ -10,6 +10,8 @@ import { SessionConversationPane } from "./SessionConversationPane";
 import { desktopChatAccess } from "../../app/desktopChat";
 import { removeConversationDraft } from "../../app/useConversationDraft";
 import { QueuedPromptEditor } from "./QueuedPromptEditor";
+import { SessionPromptQueue } from "./SessionPromptQueue";
+import { useSessionPromptQueue } from "../../app/useSessionPromptQueue";
 import { findRunningCodexResumeSession, markAgentSessionClosed, type AgentSessionSummary } from "../../app/useAgentSessions";
 import { CLI_PROXY_SETTINGS_KEY, cliProxyLaunchArguments } from "../../app/cliProxyApi";
 
@@ -140,6 +142,44 @@ it("keeps queue edits after dispatch races and view switches without changing th
   }
 });
 
+
+it.each(["edit", "remove"] as const)("shows one terminal queue %s failure after polling and clears it on retry", async action => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const prompt = { id: "one", text: "original", data: "expected", editable: true };
+  const editQueuedPrompt = vi.fn().mockRejectedValueOnce(new Error("fixture queue rejected")).mockResolvedValue(true);
+  const readQueue = vi.fn().mockResolvedValue([prompt]);
+  const agents = fakeAgentApi({ editQueuedPrompt, readQueue });
+  function Probe() {
+    const queue = useSessionPromptQueue("editor-feedback", agents);
+    return <SessionPromptQueue sessionId="editor-feedback" queue={queue} />;
+  }
+  const button = (name: string) => allNodes(container).find(node => node.tagName === "BUTTON"
+    && (node.textContent === name || node.attributes["aria-label"] === name))!;
+  const countFailures = () => container.textContent.split("fixture queue rejected").length - 1;
+  try {
+    await act(async () => root.render(<I18nProvider locale="en"><Probe /></I18nProvider>));
+    if (action === "edit") {
+      await act(async () => onClick(button("Edit queued message"))());
+      await act(async () => inputProps(container).onChange({ target: { value: "unsaved edit" } }));
+    }
+    const submit = () => onClick(button(action === "edit" ? "Save" : "Remove queued message"))();
+    await act(async () => submit());
+    expect(countFailures()).toBe(1);
+    expect(container.textContent).not.toContain("Cannot read queued messages");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(readQueue.mock.calls.length).toBeGreaterThan(1);
+    expect(countFailures()).toBe(1);
+    if (action === "edit") expect(inputProps(container).value).toBe("unsaved edit");
+    await act(async () => submit());
+    expect(editQueuedPrompt).toHaveBeenCalledTimes(2);
+    expect(countFailures()).toBe(0);
+    expect(agents.enqueue).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    removeConversationDraft("session", "queue:editor-feedback:one");
+  }
+});
 
 it("does not clear a newer queue draft when an earlier save finishes after leaving the page", async () => {
   const container = installHostDom();

@@ -24,9 +24,9 @@ it("ignores an old save conflict after switching during its refresh", async () =
     await act(async () => root.render(<Probe id="first" />));
     await act(async () => { saving = api.save(prompt, "edited"); });
     await act(async () => root.render(<Probe id="second" />));
-    expect(api.error).toBeNull();
+    expect(api.changeError).toBeNull();
     await act(async () => { finishOldRefresh([]); await saving; });
-    expect(api.error).toBeNull();
+    expect(api.changeError).toBeNull();
   } finally { await act(async () => root.unmount()); }
 });
 
@@ -75,7 +75,7 @@ it("reports backend save failures without resending the prompt", async () => {
   try {
     await act(async () => root.render(<Probe />));
     await act(async () => { await expect(api.save(prompt, "edited")).rejects.toThrow("connection unavailable"); });
-    expect(api.error).toBe("connection unavailable");
+    expect(api.changeError).toEqual({ kind: "failed", detail: "connection unavailable" });
     expect(api.prompts).toEqual([prompt]);
     expect(agents.enqueue).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); }
@@ -99,7 +99,7 @@ it("ignores stale queue reads and refuses to resurrect an already dispatched pro
     expect(api.prompts).toEqual([prompt]);
     await act(async () => { expect(await api.save(prompt, "edited")).toBe(false); });
     expect(editQueuedPrompt).toHaveBeenCalledExactlyOnceWith("second", prompt, "edited");
-    expect(api.error).toBe("queue-message-changed");
+    expect(api.changeError).toEqual({ kind: "conflict" });
     expect(agents.enqueue).not.toHaveBeenCalled();
     await act(async () => root.unmount());
     const reads = readQueue.mock.calls.length;

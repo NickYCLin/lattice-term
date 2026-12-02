@@ -1858,6 +1858,7 @@ export const zhTW = {
   "sessionChat.queueEdit": "編輯待送訊息",
   "sessionChat.queueChanged": "這則訊息已送出或被修改。草稿已保留，請先核對佇列，不要重複送出。",
   "sessionChat.queueReadError": "無法讀取待送訊息，請確認背景服務也已更新。",
+  "sessionChat.queueChangeError": "無法變更待送訊息：{detail}",
   "sessionChat.queueExternal": "由 MCP 排隊，請在原用戶端修改",
   "sessionChat.queueDeliveryError": "派送未確認，已停止後續排隊訊息。請先查看原生對話，確認後再移除，不會自動重送。",
   "sessionChat.awaitingTranscript": "已受理，等待原生對話紀錄更新",

@@ -1927,6 +1927,7 @@ export const en: Messages = {
   "sessionChat.queueEdit": "Edit queued message",
   "sessionChat.queueChanged": "This message was already sent or changed. Your draft is kept; check the queue before sending again.",
   "sessionChat.queueReadError": "Cannot read queued messages. Make sure the background service is updated too.",
+  "sessionChat.queueChangeError": "Could not change the queued message: {detail}",
   "sessionChat.queueExternal": "Queued by MCP; edit in the original client",
   "sessionChat.queueDeliveryError": "Delivery was not confirmed; later messages are held. Check the original conversation before removing this entry. It will not be retried automatically.",
   "sessionChat.awaitingTranscript": "Accepted; waiting for the native conversation record",
