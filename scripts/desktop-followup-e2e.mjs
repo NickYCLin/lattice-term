@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import react from "@vitejs/plugin-react";
@@ -23,10 +23,12 @@ await writeFile(resolve(temporary, "fixture.tsx"), `import ${JSON.stringify(reso
 await build({ configFile: false, plugins: [react()], root: temporary, resolve: { alias: { "@tauri-apps/api/core": resolve(repo, "scripts/desktop-followup-e2e/mock-ipc.ts") } }, build: { outDir: resolve(temporary, "dist"), emptyOutDir: true } });
 await mkdir(resolve(temporary, "profile"));
 const browser = spawn(executable, ["--headless", "--remote-debugging-port=0", "--no-first-run", `--user-data-dir=${temporary}/profile`, "about:blank"], { stdio: "ignore" });
+const dist = resolve(temporary, "dist");
 const server = createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
-  const path = resolve(temporary, "dist", `.${pathname === "/" ? "/index.html" : pathname}`);
-  if (!path.startsWith(resolve(temporary, "dist") + "/")) { response.writeHead(403).end(); return; }
+  const path = resolve(dist, `.${pathname === "/" ? "/index.html" : pathname}`);
+  const inside = relative(dist, path);
+  if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) { response.writeHead(403).end(); return; }
   try {
     response.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "text/html");
     response.end(await readFile(path));
@@ -109,12 +111,15 @@ try {
     archiveGeometry.push(await evaluate(`(()=>{const main=document.querySelector('#archive-layout .chat-main').getBoundingClientRect(),aside=document.querySelector('#archive-layout .chat-threads').getBoundingClientRect();return {width:${width},main:{x:main.x,y:main.y,width:main.width},aside:{x:aside.x,y:aside.y,width:aside.width},overflow:document.querySelector('#archive-layout').scrollWidth-document.querySelector('#archive-layout').clientWidth}})()`));
     const selector = width <= 720 ? "#archive-layout .chat-archive-status--mobile" : "#archive-layout .chat-threads";
     assert(await evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width > 0`));
-    await click(selector + " button");
-    await evaluate(`document.querySelectorAll(${JSON.stringify(selector + " button")})[1].focus()`); await key("Enter");
+    await click(selector + " .callout--danger .button:not(.button--ghost)");
+    await evaluate(`document.querySelector(${JSON.stringify(selector + " .callout--info button")}).focus()`); await key("Enter");
   }
   assert(archiveGeometry.every(item=>item.main.width>0 && item.overflow<=1), JSON.stringify(archiveGeometry));
   assert.equal(await evaluate("fixtureEvidence.archiveRetries"), 3);
   assert.equal(await evaluate("fixtureEvidence.archiveRestores"), 3);
+  await click("#archive-layout .chat-threads .callout--danger .button--ghost");
+  assert.equal(await evaluate("document.querySelector('#archive-layout .callout--danger')"), null);
+  assert.equal(await evaluate("document.querySelectorAll('#archive-layout .callout--info').length"), 2);
   const measurements = [];
   for (const width of [320, 760, 1280]) {
     await call("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -123,6 +128,7 @@ try {
   }
   assert(measurements.every(item => item.overlap === 0), JSON.stringify(measurements));
   await call("Emulation.setDeviceMetricsOverride", { width: 320, height: 480, deviceScaleFactor: 1, mobile: false });
+  await click(".agents-skills__summary");
   await click(".agents-skills__filters input"); await call("Input.insertText", { text: "fixture-19-" }); await wait(150);
   assert.equal(await evaluate("document.querySelectorAll('.agents-skills__list li').length"), 1);
   await key("Tab");
@@ -153,8 +159,8 @@ try {
   await key("Escape");
   assert.equal(await evaluate("document.querySelector('[role=alertdialog]') === null"), true);
   assert.equal(await evaluate("document.activeElement.id"), "handoff");
-  await click(".agent-session-images__toolbar button");
-  assert(await evaluate("document.body.textContent.includes('synthetic screenshot')"));
+  await click(".agent-session-images__toggle");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.agent-session-images__tile'), tile => tile.title)"), ["user.png", "observed.png"]);
   await click(".agent-session-images__tile");
   await key("Escape"); await key("Escape");
   assert.equal(await evaluate("document.querySelector('[aria-modal=true]') === null"), true);

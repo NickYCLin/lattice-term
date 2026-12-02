@@ -21,9 +21,10 @@ function Fixture() {
   const [handoff, setHandoff] = useState(false);
   const [revision, setRevision] = useState(0);
   const [startup, setStartup] = useState(false);
-  const archiveStatus = <ChatArchiveStatus error={"Synthetic retryable error ".repeat(8)}
+  const [archiveFailed, setArchiveFailed] = useState(true);
+  const archiveStatus = <ChatArchiveStatus error={archiveFailed ? "Synthetic retryable error ".repeat(8) : null}
     receipt={{ error: "Synthetic restore unavailable", pending: false }}
-    onRetry={() => evidence.archiveRetries++} onRestore={() => evidence.archiveRestores++} />;
+    onRetry={() => evidence.archiveRetries++} onDismiss={() => setArchiveFailed(false)} onRestore={() => evidence.archiveRestores++} />;
   return <I18nProvider locale="zh-TW"><main style={{ padding: 8, overflow: "auto", height: "100vh" }}>
     <button id="handoff" onClick={() => setHandoff(true)}>Open synthetic handoff</button>
     <button id="background" onClick={() => setRevision(value => value + 1)}>Synthetic background refresh {revision}</button>
