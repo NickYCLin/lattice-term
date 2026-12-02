@@ -64,9 +64,12 @@ function textMessageTail(items: readonly ChatItem[], messages: readonly NativeHi
 }
 
 export function refreshNativeHistoryMirror(thread: ChatThread, entry: LocalConversation, snapshot: NativeMessageSnapshot): ChatThread {
-  if (!isNativeHistoryMirror(thread) || thread.runningTurnId || thread.pendingInputs?.length ||
+  if (!isNativeHistoryMirror(thread) || thread.runningTurnId ||
     thread.definitionId !== entry.definitionId || thread.nativeSessionId !== entry.nativeSessionId ||
     thread.accountProfileId !== entry.profileId) return thread;
+  const archived = snapshot.archived ?? entry.archived === true;
+  if (thread.pendingInputs?.length) return Boolean(thread.nativeHistoryArchived) === archived
+    ? thread : { ...thread, nativeHistoryArchived: archived };
   const imported = thread.items.every(item => item.id.startsWith("history:") && (item.type === "user" || item.type === "text" || item.type === "tool" || item.type === "native"));
   const tail = imported ? 0 : nativeMessageTail(thread.items, snapshot.messages);
   if (!imported && tail === null) return thread.nativeSyncPending ? thread : { ...thread, nativeSyncPending: true };
@@ -89,7 +92,6 @@ export function refreshNativeHistoryMirror(thread: ChatThread, entry: LocalConve
     const old = thread.items[index];
     return JSON.stringify(old) === JSON.stringify(item);
   });
-  const archived = snapshot.archived ?? entry.archived === true;
   if (sameText && !thread.nativeSyncPending && thread.title === entry.title && Boolean(thread.nativeHistoryArchived) === archived &&
     Boolean(thread.historyTruncated) === snapshot.truncated) return thread;
   return { ...thread, items: sameText ? thread.items : items, title: entry.title,

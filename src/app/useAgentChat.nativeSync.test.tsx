@@ -56,6 +56,23 @@ it("opens an empty history mirror immediately, blocks sending until read and ret
     expect(chat.historyReady).toBe(false);
     await expect(chat.send(thread.id, "wait for the new config")).rejects.toBeInstanceOf(NativeHistoryGateError);
     expect(chat.getThread(thread.id)?.items).toHaveLength(2);
+    await act(async () => {
+      await chat.stop(thread.id);
+      chat.enqueue(thread.id, "queued while reading history", []);
+    });
+    expect(chat.nativeRead).toMatchObject({ ready: false, loading: true });
+    await act(async () => { chat.resumeQueue(thread.id); });
+    expect(chat.getThread(thread.id)?.pendingInputs).toHaveLength(1);
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(0);
+    const snapshot = { messages: [{ role: "user", text: "old question" }, { role: "assistant", text: "old reply" }], truncated: false };
+    await act(async () => { finish({ ...snapshot, archived: true }); });
+    expect(chat.getThread(thread.id)?.nativeHistoryArchived).toBe(true);
+    expect(chat.getThread(thread.id)?.pendingInputs).toHaveLength(1);
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(0);
+    await act(async () => { chat.nativeRead!.refresh(); });
+    await act(async () => { finish({ ...snapshot, archived: false }); });
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(1);
+    expect(chat.getThread(thread.id)?.pendingInputs).toHaveLength(0);
   } finally { await act(async () => root.unmount()); }
 });
 
