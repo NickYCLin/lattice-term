@@ -46,7 +46,8 @@ ConnectionProfile 新增選填 jumpProfileId、retiredTo，舊格式缺少欄位
 密碼、私鑰內容、通行碼與執行中的認證資料不會出現在連線 JSON。
 
 MCP 連線清單回傳跳板 id／自訂名稱，已整合的舊項目不再重複列出；仍不揭露主機、帳號或機密。
-MCP 既有 connect_saved_connection 保持原本直連行為。SQL 清單與共享工作台會包含路線參照，
+MCP 的 connect_saved_connection 開新連線時會沿用已儲存的 SSH 跳板；未設跳板才直連。
+跳板使用自己的已儲存密碼與主機金鑰，不需額外開放 MCP 讀取帳密。SQL 清單與共享工作台會包含路線參照，
 工作台序列化會排除暫時認證；遠端分享沿用既有授權邊界。
 
 匯入覆蓋時，檔案未提供 jumpProfileId／retiredTo 會保留本機值；欄位明確為 null 或空字串

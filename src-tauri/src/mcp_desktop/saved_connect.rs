@@ -160,9 +160,38 @@ fn connection_error(outcome: &Value) -> ServiceError {
             "credential_required", "The saved login was rejected. Update this connection's saved credentials."),
         _ if outcome["stage"] == "credential" => ServiceError::new(
             "credential_required", "Save valid login credentials for this connection in LatticeTerm."),
+        _ if outcome["stage"] == "jump" => {
+            let stage = outcome["detail"].as_str()
+                .and_then(|detail| detail.strip_prefix("jump:"))
+                .and_then(|detail| detail.split_once(':'))
+                .map(|(stage, _)| stage);
+            match stage {
+                Some("credential" | "authenticate") => ServiceError::new(
+                    "credential_required", "The saved SSH jump host login is missing or was rejected."),
+                Some("trust") => ServiceError::new(
+                    "host_verification_required", "Verify the saved SSH jump host in LatticeTerm first."),
+                _ => ServiceError::new(
+                    "jump_connection_failed", "Could not use the configured SSH jump host. Check its saved profile, host identity and network."),
+            }
+        }
         _ if outcome["stage"] == "trust" || outcome["stage"] == "certificate" => ServiceError::new(
             "host_verification_required", "Verify this connection's host identity in LatticeTerm."),
         _ => ServiceError::new("connection_failed", "Could not open this saved connection. Check the desktop connection status and network."),
+    }
+}
+
+fn saved_jump_request(profile: &ConnectionProfile) -> Option<crate::jump::JumpRequest> {
+    match profile.protocol {
+        Protocol::Ssh | Protocol::Sftp | Protocol::Rdp | Protocol::Vnc => profile
+            .jump_profile_id
+            .clone()
+            .map(|profile_id| crate::jump::JumpRequest {
+                profile_id,
+                auth: None,
+                use_saved_password: true,
+                remember_password: false,
+            }),
+        Protocol::Lattice => None,
     }
 }
 
@@ -173,6 +202,7 @@ pub(crate) fn connect_from_desktop(
     profile: ConnectionProfile,
 ) -> ConnectFuture {
     Box::pin(async move {
+        let jump = saved_jump_request(&profile);
         let request = json!({
             "profileId": profile.id, "hostname": profile.hostname, "port": profile.port,
             "username": profile.username, "auth":{"kind":"password","password":""},
@@ -184,16 +214,18 @@ pub(crate) fn connect_from_desktop(
         });
         let outcome = match profile.protocol {
             Protocol::Ssh => {
-                let request =
+                let mut request: crate::ssh::ConnectRequest =
                     serde_json::from_value(request).map_err(|_| ServiceError::invalid())?;
+                request.jump = jump;
                 let outcome =
                     crate::ssh_connect(app.clone(), request, app.state(), app.state(), app.state())
                         .await;
                 serde_json::to_value(outcome.map_err(|_| ServiceError::failed())?)
             }
             Protocol::Sftp => {
-                let request =
+                let mut request: crate::sftp::SftpConnectRequest =
                     serde_json::from_value(request).map_err(|_| ServiceError::invalid())?;
+                request.jump = jump;
                 let outcome = crate::sftp_connect(
                     app.clone(),
                     request,
@@ -205,8 +237,9 @@ pub(crate) fn connect_from_desktop(
                 serde_json::to_value(outcome.map_err(|_| ServiceError::failed())?)
             }
             Protocol::Vnc => {
-                let request =
+                let mut request: crate::vnc::VncConnectRequest =
                     serde_json::from_value(request).map_err(|_| ServiceError::invalid())?;
+                request.jump = jump;
                 let outcome =
                     crate::vnc_connect(app.clone(), request, app.state(), app.state()).await;
                 serde_json::to_value(outcome.map_err(|_| ServiceError::failed())?)
@@ -223,7 +256,7 @@ pub(crate) fn connect_from_desktop(
                 // without a domain can be used; the credential binding rejects
                 // another context, and the normal certificate check still runs.
                 let request = crate::rdp::RdpConnectRequest {
-                    jump: None,
+                    jump,
                     profile_id: profile.id.clone(),
                     hostname: profile.hostname.clone(),
                     port: profile.port,
@@ -341,6 +374,53 @@ mod tests {
             "not_authorized"
         );
         assert_eq!(attempts.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn saved_routes_use_only_the_configured_jump_and_its_saved_login() {
+        let mut profile = RefusingBook {
+            attempts: Arc::new(AtomicUsize::new(0)),
+        }
+        .profiles()
+        .remove(0);
+        for protocol in [
+            Protocol::Ssh,
+            Protocol::Sftp,
+            Protocol::Rdp,
+            Protocol::Vnc,
+            Protocol::Lattice,
+        ] {
+            profile.protocol = protocol;
+            profile.jump_profile_id = None;
+            assert!(saved_jump_request(&profile).is_none());
+            profile.jump_profile_id = Some("gateway".into());
+            if protocol == Protocol::Lattice {
+                assert!(saved_jump_request(&profile).is_none());
+            } else {
+                let jump = saved_jump_request(&profile).unwrap();
+                assert_eq!(jump.profile_id, "gateway");
+                assert!(jump.auth.is_none());
+                assert!(jump.use_saved_password);
+                assert!(!jump.remember_password);
+            }
+        }
+    }
+
+    #[test]
+    fn jump_failures_identify_the_stage_without_echoing_details() {
+        for (stage, code) in [
+            ("credential", "credential_required"),
+            ("authenticate", "credential_required"),
+            ("trust", "host_verification_required"),
+            ("profile", "jump_connection_failed"),
+        ] {
+            let error = connection_error(
+                &json!({"outcome":"failed","stage":"jump","detail":format!("jump:{stage}:private.invalid secret-password")}),
+            );
+            assert_eq!(error.code, code);
+            assert!(!error.message.contains("private.invalid"));
+            assert!(!error.message.contains("secret-password"));
+        }
     }
 
     #[test]

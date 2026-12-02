@@ -432,7 +432,8 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 已有連線時會重用；回覆遺失就用相同 `requestId` 重送。
 結果未確認時先重新列連線，不要一直換 ID 重試。
 
-支援保存的密碼與 Lattice Remote 配對碼。私鑰登入、RDP 網域、
+支援保存的密碼與 Lattice Remote 配對碼。SSH、SFTP、RDP 和 VNC 開新連線時會沿用
+已設定的 SSH 跳板及跳板自己的保存密碼，不需額外開放 MCP 讀取帳密。私鑰登入、RDP 網域、
 缺少登入資料或尚未驗證的主機仍需從桌面處理；不會請 AI 索取密碼。
 已暫停 MCP 分享的連線不會再開一條繞過暫停。
 

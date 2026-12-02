@@ -332,6 +332,7 @@ client 用 `ssh_run_command` 送出指令原文後，桌面會跳出卡片顯示
 證，一次最多 500 筆並以 `truncated` 標示被截掉。尚未連線的項目可用
 `connect_saved_connection` 開啟，僅接受已儲存的 profile ID 與 `requestId`；
 沿用桌面的密碼／配對碼與主機驗證，不接受模型提供主機或憑證。
+SSH、SFTP、RDP 和 VNC 開新連線時也會沿用已儲存的 SSH 跳板，不需另開帳密讀取權限。
 已連線的項目會附上當下的 `targetId`，可以直接接
 上下面那些遠端工具。設定頁的「允許外部 AI 讀取並開啟儲存連線」可以隨時關掉，關掉即時生
 效；這個選擇存在資料目錄的 `mcp-connection-book.json`，關掉桌面也保留。檔案讀不
