@@ -641,6 +641,40 @@ it("shows one history retry after a send is blocked and clears it after recovery
   } finally { await act(async () => root.unmount()); }
 });
 
+it("follows the bottom only after a terminal prompt is accepted", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const agents = fakeAgentApi();
+  const sessionId = "session-send-scroll";
+  sessionConversation.send.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  try {
+    await act(async () => root.render(<I18nProvider locale="en">
+      <SessionConversationPane session={fakeSession({ sessionId, stateSource: "integration" })}
+        agents={agents} onOpenTerminal={() => {}} onSessionReplaced={() => {}} />
+    </I18nProvider>));
+    const messages = allNodes(container).find(node => node.attributes.class === "chat-messages")!;
+    const geometry = Object.assign(messages, { scrollTop: 120, scrollHeight: 1200, clientHeight: 300 });
+    const scrollKey = Object.keys(messages).find(name => name.startsWith("__reactProps$"))!;
+    (messages as unknown as Record<string, { onScroll: (event: { currentTarget: typeof geometry }) => void }>)[scrollKey]
+      .onScroll({ currentTarget: geometry });
+    const form = allNodes(container).find(node => node.tagName === "FORM")!;
+    const formKey = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    const submit = () => (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>)[formKey]
+      .onSubmit({ preventDefault: vi.fn() });
+    await act(async () => inputProps(container).onChange({ target: { value: "Keep reading" } }));
+    await act(async () => { await submit(); });
+    expect(geometry.scrollTop).toBe(120);
+    expect(inputProps(container).value).toBe("Keep reading");
+    await act(async () => { await submit(); });
+    expect(sessionConversation.send).toHaveBeenCalledTimes(2);
+    expect(inputProps(container).value).toBe("");
+    expect(geometry.scrollTop).toBe(1200);
+  } finally {
+    await act(async () => root.unmount());
+    removeConversationDraft("session", sessionId);
+  }
+});
+
 it("keeps terminal attachment preparation errors with the draft across a remount", async () => {
   const container = installHostDom();
   vi.stubGlobal("__TAURI_INTERNALS__", {});

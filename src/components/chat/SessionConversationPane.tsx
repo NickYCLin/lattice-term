@@ -110,7 +110,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
   const boxRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const { ref: messagesRef, onScroll, onWheel } = useChatScroll();
+  const { ref: messagesRef, onScroll, onWheel, followBottom } = useChatScroll();
   const nativePending = conversation.nativeCommandPending === true;
   const live = !session.closedReason;
   const working = live && session.state === "working";
@@ -160,6 +160,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
       const saved = await keepChatAttachmentPreviews(session.sessionId, files);
       const delivered = saved.map(file => file.isImage && file.preview ? { ...file, path: file.preview } : file);
       if (await conversation.send(sessionPromptWithAttachments(submitted, delivered))) {
+        followBottom();
         setDraft(current => current === submitted ? "" : current);
         setAttachments(current => current === files ? [] : current);
         void queue.refresh();
