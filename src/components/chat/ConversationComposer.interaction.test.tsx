@@ -11,6 +11,7 @@ import { desktopChatAccess } from "../../app/desktopChat";
 import { removeConversationDraft } from "../../app/useConversationDraft";
 import { QueuedPromptEditor } from "./QueuedPromptEditor";
 import { SessionPromptQueue } from "./SessionPromptQueue";
+import { ConversationReadProgress } from "./ConversationReadProgress";
 import { useSessionPromptQueue } from "../../app/useSessionPromptQueue";
 import { findRunningCodexResumeSession, markAgentSessionClosed, type AgentSessionSummary } from "../../app/useAgentSessions";
 import { CLI_PROXY_SETTINGS_KEY, cliProxyLaunchArguments } from "../../app/cliProxyApi";
@@ -178,6 +179,23 @@ it.each(["edit", "remove"] as const)("shows one terminal queue %s failure after 
   } finally {
     await act(async () => root.unmount());
     removeConversationDraft("session", "queue:editor-feedback:one");
+  }
+});
+
+it("updates the existing transcript status when the read becomes slow", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const statuses = () => allNodes(container).filter(node => node.attributes.role === "status");
+  try {
+    await act(async () => root.render(<I18nProvider locale="en"><ConversationReadProgress loading /></I18nProvider>));
+    expect(statuses()).toHaveLength(1);
+    const status = statuses()[0];
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(statuses()).toHaveLength(1);
+    expect(statuses()[0]).toBe(status);
+    expect(status.textContent).toContain("You can view another conversation and return later");
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

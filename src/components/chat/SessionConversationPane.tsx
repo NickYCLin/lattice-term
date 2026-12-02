@@ -307,10 +307,8 @@ export function SessionConversationPane({ session, agents, displayName, conversa
       <div className="chat-messages__inner">
         {supported && <ConversationReadProgress loading={conversation.loading} error={conversation.readError} diagnostics={conversation.diagnostics} onRetry={conversation.refresh} />}
         {!supported ? <p>{t("sessionChat.unsupported")}</p>
-          : !conversation.readError && conversation.messages.length === 0 ? <p role="status">{t(
+          : !conversation.loading && !conversation.readError && conversation.messages.length === 0 ? <p role="status">{t(
             session.closedReason ? "sessionChat.closed"
-              : conversation.slow ? "sessionChat.slow"
-              : conversation.loading ? "common.loading"
               : conversation.availability === "waitingForIdentity" ? "sessionChat.waitingIdentity"
               : conversation.availability === "waitingForTranscript" ? "sessionChat.waitingTranscript"
               : "sessionChat.waiting",

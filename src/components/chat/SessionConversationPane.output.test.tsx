@@ -26,7 +26,17 @@ function render(state: "working" | "needsAttention" | "done", definitionId = "co
 }
 
 describe("session chat output disclosure", () => {
-  beforeEach(() => { conversation.readError = null; conversation.messages = []; conversation.availability = "ready"; conversation.truncated = false; conversation.queued = null; conversation.sendError = null; conversation.nativeCommandPending = false; });
+  beforeEach(() => { conversation.readError = null; conversation.messages = []; conversation.availability = "ready"; conversation.truncated = false; conversation.queued = null; conversation.sendError = null; conversation.nativeCommandPending = false; conversation.loading = false; conversation.slow = false; });
+
+  it.each([false, true])("shows a single transcript loading status without promising hidden terminal output (slow: %s)", slow => {
+    conversation.loading = true;
+    conversation.slow = slow;
+    const html = render("done");
+    expect(html.match(/role="status"/g)).toHaveLength(1);
+    expect(html).toContain('role="status">正在讀取對話紀錄');
+    expect(html).not.toContain("下方仍會顯示目前的終端輸出");
+    expect(html).not.toMatch(/<textarea[^>]*disabled/);
+  });
 
   it("shows a pending native receipt without claiming completion or discarding the editable draft", () => {
     conversation.nativeCommandPending = true; conversation.queued = 0;

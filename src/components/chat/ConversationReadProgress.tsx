@@ -21,9 +21,8 @@ export function ConversationReadProgress({ loading, error, onRetry, diagnostics 
   return <div className="chat-read-progress" aria-busy={loading}>
     {loading && <>
       <div className="chat-read-progress__bar" role="progressbar" aria-label={t("history.reading")} />
-      <p role="status">{t("history.reading")}</p>
+      <p role="status">{t(seconds >= 8 ? "history.readSlow" : "history.reading")}</p>
       <p className="chat-read-progress__elapsed">{t("history.elapsed", { seconds })}</p>
-      {seconds >= 8 && <p role="status">{t("history.readSlow")}</p>}
     </>}
     {error && <div role="alert"><p>{t("history.readFailed")}</p><p className="session-chat__diagnostic">{nativeReadError(error, t)}</p></div>}
     {!!diagnostics?.skippedRows && <p role="status">{t("history.skippedRows", { count: diagnostics.skippedRows })}</p>}
