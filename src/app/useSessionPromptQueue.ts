@@ -9,6 +9,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
   const { queueChange, setQueueChange, readDraft } = useConversationDraft("session", sessionId);
   const editing = queueChange?.kind === "saving";
   const changeError = queueChange?.kind === "conflict" || queueChange?.kind === "failed" ? queueChange : null;
+  const observedChange = useRef({ sessionId, queueChange });
   const generation = useRef(0);
   const readRevision = useRef(0);
   const active = useRef(sessionId);
@@ -46,7 +47,18 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     }
     if (enabled) void poll();
     return () => { disposed = true; generation.current += 1; clearTimeout(timer); };
-  }, [refresh, enabled, queueChange]);
+  }, [refresh, enabled]);
+
+  useEffect(() => {
+    const previous = observedChange.current;
+    observedChange.current = { sessionId, queueChange };
+    if (!enabled || previous.sessionId !== sessionId || previous.queueChange === queueChange ||
+        !queueChange || queueChange.kind === "saving") return;
+    if (queueChange.kind === "saved" && queueChange.removedId !== undefined) {
+      setPrompts(current => current.filter(prompt => prompt.id !== queueChange.removedId));
+    }
+    void refresh();
+  }, [sessionId, queueChange, refresh, enabled]);
 
   const save = async (prompt: AgentQueuedPrompt, text: string | null): Promise<boolean> => {
     if (!enabled || readDraft().queueChange?.kind === "saving") return false;
@@ -54,7 +66,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     try {
       const changed = await editQueuedPrompt(sessionId, prompt, text);
       if (changed) replaceSessionSubmission(sessionId, prompt.id, text);
-      setQueueChange({ kind: changed ? "saved" : "conflict" });
+      setQueueChange(changed ? { kind: "saved", removedId: text === null ? prompt.id : undefined } : { kind: "conflict" });
       return changed;
     } catch (reason) {
       setQueueChange({ kind: "failed", detail: reason instanceof Error ? reason.message : String(reason) });

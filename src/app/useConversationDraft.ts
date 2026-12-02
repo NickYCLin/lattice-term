@@ -4,7 +4,7 @@ import { mergeAttachmentPaths } from "./chatAttachments";
 import { desktopChatAccess } from "./desktopChat";
 
 type DraftKind = "thread" | "session";
-type QueueChange = { kind: "saving" } | { kind: "saved" } | { kind: "conflict" } | { kind: "failed"; detail: string };
+type QueueChange = { kind: "saving" } | { kind: "saved"; removedId?: string } | { kind: "conflict" } | { kind: "failed"; detail: string };
 interface ConversationDraft {
   text: string;
   attachments: ChatAttachment[];
