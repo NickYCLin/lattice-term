@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { hasDesktopBackend } from "./nativeRuntime";
 
-export const PROMPT_STUCK_AFTER_MS = 30_000;
 
 export interface PromptReadiness {
   writerHolder?: { kind: string; pid: number } | null;

@@ -24,7 +24,6 @@ import { spokenSessionReply } from "../../app/sessionVoice";
 import { ConversationComposerFrame, ComposerAttachments } from "./ConversationComposer";
 import { ComposerVoiceControls } from "./ComposerVoiceControls";
 import { ConversationIdentity, ConversationMessage } from "./ConversationPresentation";
-import { Callout } from "../common/Callout";
 import { useSessionConversation } from "../../app/useSessionConversation";
 import { useSessionPromptQueue } from "../../app/useSessionPromptQueue";
 import { SessionPromptQueue } from "./SessionPromptQueue";
@@ -117,8 +116,8 @@ export function SessionConversationPane({ session, agents, displayName, conversa
   const working = live && session.state === "working";
   const attention = live && session.state === "needsAttention";
   const unconfirmed = sessionNeedsReadyConfirmation(session);
-  const readiness = usePromptReadiness(session.sessionId, live && unconfirmed);
   const waitingForReady = conversation.sendError === SESSION_PROMPT_NOT_READY;
+  const readiness = usePromptReadiness(session.sessionId, live && (unconfirmed || waitingForReady));
   const queuedCount = Math.max(session.queuedPrompts, conversation.queued ?? 0);
   const { acknowledge } = conversation;
   useEffect(() => {
@@ -402,8 +401,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
         {conversation.answerError && <p role="alert">{conversation.answerError === "answered-elsewhere"
           ? t("sessionChat.permission.gone")
           : t("sessionChat.permission.failed", { detail: conversation.answerError })}</p>}
-        {waitingForReady && <Callout tone="warn">{t("sessionChat.notReady")}</Callout>}
-        {unconfirmed && <SessionPromptReadinessNotice readiness={readiness.value} pending={readiness.pending} error={readiness.error} onOpenTerminal={onOpenTerminal} onReconcile={() => { void readiness.reconcile(); }} />}
+        {live && (unconfirmed || waitingForReady) && <SessionPromptReadinessNotice readiness={readiness.value} pending={readiness.pending} error={readiness.error} sendRejected={waitingForReady} onOpenTerminal={onOpenTerminal} onReconcile={() => { void readiness.reconcile(); }} />}
         {queuedCount > 0 && <div role="status">
           <p>{t("sessionChat.queued", { count: queuedCount })}</p>
           {!working && session.stateSource === "heuristic" && <p>{t("sessionChat.queuedWaiting")}</p>}
