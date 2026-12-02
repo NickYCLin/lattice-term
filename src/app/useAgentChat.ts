@@ -670,7 +670,7 @@ export function useAgentChat(
     }
     if (threadToDelete?.definitionId === "codex" && threadToDelete.nativeSessionId && !threadToDelete.remote && !threadToDelete.archived) {
       archivedThread.current = { thread: threadToDelete, profile: profileConfigPath ?? null };
-      setArchivedReceipt({ title: threadToDelete.title, pending: false, error: null });
+      setArchivedReceipt({ title: threadToDelete.title, pending: restoringArchive.current, error: null });
     }
     const remaining = threadsRef.current.filter((thread) => thread.id !== id);
     removeConversationDraft("thread", id);
@@ -700,11 +700,18 @@ export function useAgentChat(
       restoreNativeConversation({ definitionId: "codex", profileId: receipt.thread.accountProfileId, nativeSessionId: receipt.thread.nativeSessionId! });
       changeThreads(current => current.some(thread => thread.id === receipt.thread.id) ? current : [{ ...receipt.thread, runningTurnId: null }, ...current]);
       setActiveThreadId(receipt.thread.id);
-      archivedThread.current = null;
-      setArchivedReceipt(null);
+      if (archivedThread.current === receipt) {
+        archivedThread.current = null;
+        setArchivedReceipt(null);
+      }
     } catch (reason) {
-      setArchivedReceipt({ title: receipt.thread.title, pending: false, error: reason instanceof Error ? reason.message : String(reason) });
-    } finally { restoringArchive.current = false; }
+      if (archivedThread.current === receipt) {
+        setArchivedReceipt({ title: receipt.thread.title, pending: false, error: reason instanceof Error ? reason.message : String(reason) });
+      }
+    } finally {
+      restoringArchive.current = false;
+      setArchivedReceipt(current => current?.pending ? { ...current, pending: false } : current);
+    }
   }, [changeThreads]);
 
   const shelve = useCallback((id: string, shelved: boolean) => {

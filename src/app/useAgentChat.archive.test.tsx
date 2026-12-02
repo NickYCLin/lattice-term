@@ -12,7 +12,7 @@ vi.mock("./notificationSounds", () => ({ playCompletionSound: async () => "disab
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 
-it("does not lose the local conversation when native archive fails", async () => {
+it.each(["succeeds", "fails"] as const)("preserves archive recovery when an earlier restore %s", async restoreOutcome => {
   const container = installFakeDom();
   vi.stubGlobal("addEventListener", () => {});
   vi.stubGlobal("removeEventListener", () => {});
@@ -67,5 +67,31 @@ it("does not lose the local conversation when native archive fails", async () =>
       { nativeSessionId: "synthetic-only", profileConfigPath: "/synthetic/account" },
       { nativeSessionId: "synthetic-only", profileConfigPath: "/synthetic/account" },
     ]);
+    let newerId = "";
+    await act(async () => {
+      newerId = chat.importNativeConversation({ definitionId: "codex", nativeSessionId: "synthetic-newer",
+        workingDirectory: "/fixture", title: "Newer archive", accountProfileId: "synthetic-account", messages: [] }).id;
+    });
+    await act(async () => chat.removeThread(id));
+    let finishRestore!: () => void;
+    invoke.mockImplementation(async (command, args) => {
+      if (command === "agent_chat_restore_codex_conversation" && args.nativeSessionId === "synthetic-only") {
+        return new Promise<void>((resolve, reject) => {
+          finishRestore = () => restoreOutcome === "succeeds" ? resolve() : reject(new Error("Earlier restore failed"));
+        });
+      }
+      if (command === "agent_chat_local_history_snapshot") return { messages: [], truncated: false, archived: false };
+    });
+    let pendingRestore!: Promise<void>;
+    await act(async () => { pendingRestore = chat.undoArchive(); });
+    expect(chat.archivedReceipt?.pending).toBe(true);
+    await act(async () => chat.removeThread(newerId));
+    expect(chat.archivedReceipt).toMatchObject({ title: "Newer archive", pending: true, error: null });
+    await act(async () => { finishRestore(); await pendingRestore; });
+    expect(Boolean(chat.getThread(id))).toBe(restoreOutcome === "succeeds");
+    expect(chat.archivedReceipt).toMatchObject({ title: "Newer archive", pending: false, error: null });
+    await act(async () => chat.undoArchive());
+    expect(chat.getThread(newerId)).toBeDefined();
+    expect(chat.archivedReceipt).toBeNull();
   } finally { await act(async () => root.unmount()); }
 });
