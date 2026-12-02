@@ -89,6 +89,8 @@ describe("session submission receipts", () => {
     expect(sessionSubmittedPrompts(session).map(prompt => prompt.text)).toEqual(["same", "edited", "same"]);
     replaceSessionSubmission(session, "first-queued", null);
     reconcileSessionSubmissions(session, [user("same")]);
+    expect(sessionSubmittedPrompts(session).map(prompt => prompt.queueId)).toEqual([null, "second-queued"]);
+    reconcileSessionSubmissions(session, [user("same")], queueSnapshot(session));
     expect(sessionSubmittedPrompts(session).map(prompt => prompt.queueId)).toEqual(["second-queued"]);
     reconcileSessionSubmissions(session, [user("same"), user("same")], queueSnapshot(session));
     expect(sessionSubmittedPrompts(session)).toEqual([]);

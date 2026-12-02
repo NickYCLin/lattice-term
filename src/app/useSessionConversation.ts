@@ -192,6 +192,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
           setNativeTools(next.nativeTools === true);
           setNativeCommandPending(next.nativeCommandPending === true);
           setReadError(null);
+          reconcileSessionSubmissions(sessionId, next.messages);
           if (!checkingQueue) void checkQueue(next.messages);
         }
       } catch (reason) {
@@ -204,10 +205,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     }
     async function checkQueue(messages: SessionConversationMessage[]) {
       const candidates = sessionSubmittedPrompts(sessionId);
-      if (!candidates.some(prompt => prompt.queueId !== null)) {
-        reconcileSessionSubmissions(sessionId, messages);
-        return;
-      }
+      if (!candidates.some(prompt => prompt.queueId !== null)) return;
       checkingQueue = true;
       try {
         const waiting = await readQueue.current(sessionId);

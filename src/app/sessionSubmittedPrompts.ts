@@ -78,7 +78,9 @@ export function reconcileSessionSubmissions(sessionId: string, messages: Session
 }) {
   const pending = sessionSubmittedPrompts(sessionId);
   if (pending.length === 0) return;
-  snapshots.set(sessionId, messages);
+  if (!queue) snapshots.set(sessionId, messages);
+  const queuedTexts = queue ? undefined : new Set(pending.filter(prompt => prompt.queueId !== null)
+    .map(prompt => transcriptText(prompt.text)));
   const matches = new Map<string, ReturnType<typeof matchingRecords>>();
   const claimed = new Set<string>();
   const waitingOccurrences = new Map<string, number>();
@@ -86,6 +88,7 @@ export function reconcileSessionSubmissions(sessionId: string, messages: Session
   const remaining = pending.filter(prompt => {
     if (queue ? !queue.checked.has(prompt.id) : prompt.queueId !== null) return true;
     const text = transcriptText(prompt.text);
+    if (queuedTexts?.has(text)) return true;
     let matching = matches.get(text);
     if (!matching) {
       matching = matchingRecords(messages, text);

@@ -84,6 +84,38 @@ it("checks the live queue before consuming a receipt from the transcript", async
   }
 });
 
+it.each(["pending", "rejected"] as const)("reconciles immediate submissions while the queue read is %s", async queueState => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  let messages: SessionConversationMessage[] = [];
+  invoke.mockImplementation(async command => command === "agent_session_conversation_snapshot" ? snapshot(messages) : null);
+  const readQueue = vi.fn().mockImplementation(async () => {
+    if (queueState === "rejected") throw new Error("queue unavailable");
+    return new Promise(() => {});
+  });
+  const enqueue = vi.fn()
+    .mockResolvedValueOnce({ depth: 1, queueId: "waiting" })
+    .mockResolvedValueOnce({ depth: 0, queueId: null });
+  const agents = fakeAgentApi({ readQueue, enqueue });
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe() { api = useSessionConversation(`independent-queue-${queueState}`, agents, false); return null; }
+  try {
+    await act(async () => root.render(<Probe />));
+    await act(async () => { expect(await api.send("queued")).toBe(true); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(readQueue).toHaveBeenCalledOnce();
+    await act(async () => { expect(await api.send("immediate")).toBe(true); });
+    messages = [{ role: "user", text: "immediate", nativeMessageId: "delivered-immediately" }];
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(api.messages).toMatchObject(messages);
+    expect(api.submitted.map(prompt => prompt.text)).toEqual(["queued"]);
+    expect(enqueue).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers(); vi.clearAllMocks();
+  }
+});
+
 it("reads the selected session, rejects stale reads and sends only through that session's existing queue", async () => {
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);
