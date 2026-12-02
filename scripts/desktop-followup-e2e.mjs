@@ -186,7 +186,34 @@ try {
   const refreshAfter = await evaluate("({...fixtureEvidence})");
   assert.equal(refreshAfter.mounts, refreshBefore.mounts);
   assert.equal(refreshAfter.renders, refreshBefore.renders);
+  const scrollPosition = () => evaluate(`(() => {
+    const node = document.querySelector('#chat-scroll-fixture');
+    return { top: node.scrollTop, gap: node.scrollHeight - node.clientHeight - node.scrollTop };
+  })()`);
+  const resizeMedia = async height => {
+    await evaluate(`document.querySelector('#chat-scroll-media').style.height = '${height}px'`);
+    await wait(150);
+    return scrollPosition();
+  };
+  const chatInitial = await scrollPosition();
+  assert(chatInitial.gap <= 1, JSON.stringify(chatInitial));
+  const chatAfterMedia = await resizeMedia(240);
+  assert(chatAfterMedia.gap <= 1 && chatAfterMedia.top > chatInitial.top, JSON.stringify(chatAfterMedia));
+  await evaluate("document.querySelector('#chat-scroll-fixture').scrollTop = 180");
+  await wait(150);
+  const chatReading = await scrollPosition();
+  const chatAfterMoreMedia = await resizeMedia(480);
+  assert.equal(chatAfterMoreMedia.top, chatReading.top);
+  assert(chatAfterMoreMedia.gap > chatReading.gap, JSON.stringify(chatAfterMoreMedia));
+  await evaluate("document.querySelector('#chat-scroll-fixture').scrollTop = 100000");
+  await wait(150);
+  const chatFollowingAgain = await resizeMedia(600);
+  assert(chatFollowingAgain.gap <= 1, JSON.stringify(chatFollowingAgain));
+  await evaluate("document.querySelector('#chat-scroll-fixture').style.height = '160px'");
+  await wait(150);
+  const chatAfterResize = await scrollPosition();
+  assert(chatAfterResize.gap <= 1, JSON.stringify(chatAfterResize));
   const evidence = { scope: "Isolated Chromium; real React, xterm and keyboard/mouse; synthetic IPC only, not installed Windows/WebKit or full App navigation", settingsGeometry, settingsBefore, archiveGeometry, measurements, modes, dialogGeometry, before, afterStream, afterIdle, refreshBefore, refreshAfter };
-  await writeFile(resolve(temporary, "evidence.json"), JSON.stringify(evidence, null, 2));
+  await writeFile(resolve(temporary, "evidence.json"), JSON.stringify({ ...evidence, chatInitial, chatAfterMedia, chatReading, chatAfterMoreMedia, chatFollowingAgain, chatAfterResize }, null, 2));
   console.log(`PASS ${temporary}/evidence.json`);
 } finally { socket?.close(); browser.kill(); server.close(); }

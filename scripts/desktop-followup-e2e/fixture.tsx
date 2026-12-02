@@ -6,6 +6,7 @@ import { ConversationHandoffDialog } from "../../src/components/agents/Conversat
 import { AgentSessionImages } from "../../src/components/agents/AgentSessionImages";
 import { DesktopStartupPanel } from "../../src/components/settings/DesktopStartupPanel";
 import { ChatArchiveStatus } from "../../src/components/chat/ChatArchiveStatus";
+import { useChatScroll } from "../../src/app/useChatScroll";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { attachTerminalScrollback } from "../../src/components/terminal/terminalScrollback";
@@ -16,6 +17,15 @@ import "@xterm/xterm/css/xterm.css";
 const catalog = [{ id: "codex", label: "Codex CLI", installed: true }, { id: "claude", label: "Claude Code", installed: true }] as never;
 const evidence = { confirmations: 0, payload: "", recipient: "", archiveRetries: 0, archiveRestores: 0, renders: 0, fits: 0, mounts: 0 };
 Object.assign(window, { fixtureEvidence: evidence });
+function ChatScrollFixture() {
+  const { ref, onScroll, onWheel } = useChatScroll();
+  return <div id="chat-scroll-fixture" className="chat-messages" ref={ref} onScroll={onScroll} onWheel={onWheel} style={{ height: 220 }}>
+    <div className="chat-messages__inner">
+      {Array.from({ length: 60 }, (_, index) => <p key={index}>Synthetic message {index + 1}</p>)}
+      <div id="chat-scroll-media" />
+    </div>
+  </div>;
+}
 function Fixture() {
   useEffect(() => { evidence.mounts++; }, []);
   const [handoff, setHandoff] = useState(false);
@@ -37,6 +47,7 @@ function Fixture() {
       <div className="chat-main"><div className="chat-archive-status--mobile">{archiveStatus}</div>Synthetic conversation</div></section>
     <AgentSessionImages sessionId="synthetic-only" active revision={revision} />
     <AgentSkillsPanel catalog={catalog} accountProfiles={[]} projectDirectory="/synthetic" />
+    <ChatScrollFixture />
     {handoff && <ConversationHandoffDialog source="Synthetic source (no readable native history)" definitions={catalog} profiles={[]}
       loadSummary={async () => { throw new Error("Synthetic missing history"); }} onCancel={() => setHandoff(false)}
       onConfirm={async (summary, target) => { evidence.confirmations++; evidence.payload = summary; evidence.recipient = target.definitionId; if (evidence.confirmations === 1) throw new Error("Synthetic destination unavailable"); setHandoff(false); }} />}

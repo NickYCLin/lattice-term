@@ -6,14 +6,23 @@ export function useChatScroll() {
   const ref = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const size = useRef<{ content: number; viewport: number } | null>(null);
-  useLayoutEffect(() => {
+  const updateLayout = useCallback(() => {
     const node = ref.current;
     if (!node) return;
     const next = { content: node.scrollHeight, viewport: node.clientHeight };
     const changed = !size.current || size.current.content !== next.content || size.current.viewport !== next.viewport;
     size.current = next;
     if (changed && pinned.current && !isChatAtBottom(node)) node.scrollTop = node.scrollHeight;
-  });
+  }, []);
+  useLayoutEffect(updateLayout);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateLayout);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => observer.disconnect();
+  }, [updateLayout]);
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     pinned.current = isChatAtBottom(event.currentTarget);
   }, []);
