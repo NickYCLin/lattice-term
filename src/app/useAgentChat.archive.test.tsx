@@ -45,6 +45,9 @@ it("does not lose the local conversation when native archive fails", async () =>
     expect(invoke.mock.calls.some(([command]) => command === "agent_chat_delete_native_conversation")).toBe(true);
     expect(chat.getThread(id)).toBeDefined();
     expect(chat.removal?.error).toContain("Synthetic archive unavailable");
+    await act(async () => chat.dismissRemovalError());
+    expect(chat.removal).toBeNull();
+    expect(chat.getThread(id)).toBeDefined();
     allowArchive = true;
     await act(async () => { void chat.removeThread(id, "/synthetic/account"); void chat.removeThread(id, "/synthetic/account"); });
     expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_delete_native_conversation")).toHaveLength(2);

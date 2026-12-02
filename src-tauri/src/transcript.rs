@@ -2453,6 +2453,16 @@ pub(crate) fn codex_thread_recorded(
     )
 }
 
+pub(crate) fn codex_thread_already_archived(thread_id: &str, profile: Option<&Path>) -> bool {
+    let kind = TranscriptKind::Codex;
+    history_root_with_archive(kind, profile, true)
+        .and_then(|root| locate_codex_in(&root, "", Some(thread_id)))
+        .is_some()
+        && history_root(kind, profile)
+            .and_then(|root| locate_codex_in(&root, "", Some(thread_id)))
+            .is_none()
+}
+
 /// The newest Codex conversation of this project and account, whether it
 /// was held in a terminal, on the chat page or in Codex Desktop, that went
 /// through the same kind of provider, for a saved tab whose id was never

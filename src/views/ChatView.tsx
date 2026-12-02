@@ -452,7 +452,7 @@ export function ChatView({
   };
 
   const archiveStatus = <ChatArchiveStatus error={chat.removal?.error} pending={chat.removal?.pending}
-    receipt={chat.archivedReceipt} onRetry={() => {
+    receipt={chat.archivedReceipt} onDismiss={chat.dismissRemovalError} onRetry={() => {
       if (!chat.removal) return;
       const thread = chat.getThread(chat.removal.id);
       const profile = accountProfiles.find(profile => profile.id === thread?.accountProfileId);

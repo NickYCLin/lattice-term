@@ -128,6 +128,7 @@ export interface ChatThreadCreation extends ChatThreadSettings {
 
 export interface AgentChatApi {
   removal: { id: string; pending: boolean; error: string | null } | null;
+  dismissRemovalError: () => void;
   archivedReceipt: { title: string; pending: boolean; error: string | null } | null;
   undoArchive: () => Promise<void>;
   nativeRead: { diagnostics?: import("./nativeReadDiagnostics").NativeReadDiagnostics; threadId: string; ready: boolean; loading: boolean; error: string | null; refresh: () => void } | null;
@@ -270,6 +271,9 @@ export function useAgentChat(
 ): AgentChatApi {
   const removals = useRef(new Set<string>());
   const [removal, setRemoval] = useState<AgentChatApi["removal"]>(null);
+  const dismissRemovalError = useCallback(() => {
+    setRemoval(current => current?.error && !current.pending ? null : current);
+  }, []);
   const [archivedReceipt, setArchivedReceipt] = useState<AgentChatApi["archivedReceipt"]>(null);
   const archivedThread = useRef<{ thread: ChatThread; profile: string | null } | null>(null);
   const restoringArchive = useRef(false);
@@ -1231,6 +1235,7 @@ export function useAgentChat(
   return useMemo(
     () => ({
       removal,
+      dismissRemovalError,
       archivedReceipt,
       undoArchive,
       threads,
@@ -1278,6 +1283,7 @@ export function useAgentChat(
     [
       threads,
       removal,
+      dismissRemovalError,
       archivedReceipt,
       undoArchive,
       mirror?.id,

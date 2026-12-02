@@ -3628,15 +3628,10 @@ pub async fn delete_native_conversation(
 
     match definition_id {
         "codex" => {
+            let profile = profile_config_directory(Dialect::Codex, profile_config_path)?;
             let executable = crate::agent::catalog_executable("codex")
                 .ok_or("Codex is unavailable; the conversation was retained.")?;
-            codex_catalog::set_archived(
-                &executable,
-                profile_config_path.map(Path::new),
-                session_id,
-                true,
-            )
-            .await
+            codex_catalog::set_archived(&executable, profile.as_deref(), session_id, true).await
         }
         "claude" => {
             cleanup_claude_files(session_id, profile_config_path);

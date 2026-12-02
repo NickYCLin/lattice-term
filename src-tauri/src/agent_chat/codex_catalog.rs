@@ -69,7 +69,35 @@ pub(super) async fn set_archived(
         });
     let _ = child.start_kill();
     let _ = child.wait().await;
-    result?
+    reconcile_archive_result(result?, profile, thread_id, archived)
+}
+
+fn reconcile_archive_result(
+    result: Result<(), String>,
+    profile: Option<&Path>,
+    thread_id: &str,
+    archived: bool,
+) -> Result<(), String> {
+    if archived
+        && result
+            .as_ref()
+            .is_err_and(|error| missing_rollout(error, thread_id))
+        && crate::transcript::codex_thread_already_archived(thread_id, profile)
+    {
+        return Ok(());
+    }
+    result
+}
+
+fn missing_rollout(error: &str, thread_id: &str) -> bool {
+    error
+        .strip_prefix("Codex operation rejected: ")
+        .and_then(|json| serde_json::from_str::<Value>(json).ok())
+        .is_some_and(|error| {
+            error["code"].as_i64() == Some(-32600)
+                && error["message"].as_str()
+                    == Some(format!("no rollout found for thread id {thread_id}").as_str())
+        })
 }
 
 /// Fork through the native store, preserving the account, model and provider.
@@ -506,6 +534,57 @@ pub(super) async fn read_goal(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_rollout_only_confirms_an_exact_archive_in_the_selected_profile() {
+        let profile = tempfile::tempdir().unwrap();
+        let other_profile = tempfile::tempdir().unwrap();
+        let thread_id = "synthetic-thread";
+        let error = "Codex operation rejected: {\"code\":-32600,\"message\":\"no rollout found for thread id synthetic-thread\"}";
+        let check = |profile, archived| {
+            super::reconcile_archive_result(Err(error.into()), Some(profile), thread_id, archived)
+        };
+        assert_eq!(check(profile.path(), true), Err(error.into()));
+
+        let archive = profile.path().join("archived_sessions");
+        std::fs::create_dir(&archive).unwrap();
+        let record = |id| {
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"session_meta","payload":{"id":id,"source":"cli"}})
+            )
+        };
+        let archive_path = archive.join("rollout-synthetic-thread.jsonl.zst");
+        let write_archive = |id| {
+            std::fs::write(
+                &archive_path,
+                zstd::encode_all(record(id).as_bytes(), 0).unwrap(),
+            )
+            .unwrap();
+        };
+        write_archive("different-thread");
+        assert_eq!(check(profile.path(), true), Err(error.into()));
+        write_archive(thread_id);
+        assert_eq!(check(profile.path(), true), Ok(()));
+        assert_eq!(check(other_profile.path(), true), Err(error.into()));
+        assert_eq!(check(profile.path(), false), Err(error.into()));
+        assert!(super::reconcile_archive_result(
+            Err("timeout".into()),
+            Some(profile.path()),
+            thread_id,
+            true
+        )
+        .is_err());
+
+        let active = profile.path().join("sessions");
+        std::fs::create_dir(&active).unwrap();
+        std::fs::write(
+            active.join("rollout-synthetic-thread.jsonl"),
+            record(thread_id),
+        )
+        .unwrap();
+        assert_eq!(check(profile.path(), true), Err(error.into()));
+    }
+
     // Only the isolated child opens this executable for writing. A writable
     // parent FD can be inherited by another test's fork before close-on-exec,
     // producing ETXTBSY even after this thread has closed its own handle.
