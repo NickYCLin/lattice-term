@@ -77,7 +77,9 @@ class HostNode {
   removeEventListener() {}
   getBoundingClientRect() { return { left:20, top:300, bottom:330, height:200 }; }
   contains(node: HostNode) { return allNodes(this).includes(node); }
-  querySelectorAll(selector: string): HostNode[] { return allNodes(this).filter(node => selector.startsWith("input,") ? node.tagName === "INPUT" || node.attributes["aria-checked"] === "true" : node.tagName === "BUTTON" && String(node.attributes.role).startsWith("menuitem") && !node.attributes.disabled); }
+  get dataset() { return { chatItem: this.attributes["data-chat-item"] }; }
+  scrollIntoView() {}
+  querySelectorAll(selector: string): HostNode[] { return allNodes(this).filter(node => selector === "[data-chat-item]" ? "data-chat-item" in node.attributes : selector.startsWith("input,") ? node.tagName === "INPUT" || node.attributes["aria-checked"] === "true" : node.tagName === "BUTTON" && String(node.attributes.role).startsWith("menuitem") && !node.attributes.disabled); }
   querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
   focus() { this.ownerDocument.activeElement = this; }
 
@@ -524,6 +526,50 @@ it("keeps a failed pending send and its error on the original conversation", asy
     expect(inputProps(container).value).toBe("");
     expect(container.textContent).not.toContain("fixture send rejected");
   } finally { await act(async () => root.unmount()); }
+});
+
+it("moves to chat search matches only when the reader searches or navigates", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const scroll = vi.spyOn(HostNode.prototype, "scrollIntoView");
+  const agents = fakeAgentApi();
+  const automations = fakeAutomationsApi();
+  const first = { type: "text" as const, id: "first", text: "Growing response" };
+  const second = { type: "text" as const, id: "second", text: "Find this response" };
+  const render = (items = [first, second]) => {
+    const thread = fakeThread({ id: "search-scroll", items });
+    root.render(<I18nProvider locale="en"><ChatView agents={agents}
+      chat={fakeChatApi({ threads: [thread], activeThreadId: thread.id })}
+      automations={automations} onOpenSession={() => {}} /></I18nProvider>);
+  };
+  const button = (label: string) => allNodes(container).find(node => node.tagName === "BUTTON" && node.textContent === label)!;
+  const searchForm = () => allNodes(container).find(node => node.attributes.class === "chat-search")!;
+  const changeSearch = (value: string) => {
+    const input = allNodes(searchForm()).find(node => node.tagName === "INPUT")!;
+    const key = Object.keys(input).find(name => name.startsWith("__reactProps$"))!;
+    (input as unknown as Record<string, { onChange: (event: { target: { value: string } }) => void }>)[key]
+      .onChange({ target: { value } });
+  };
+  try {
+    await act(async () => render());
+    await act(async () => onClick(button("Search conversation"))());
+    await act(async () => changeSearch("Find"));
+    expect(scroll.mock.instances.map(node => (node as HostNode).dataset.chatItem)).toEqual(["second"]);
+    await act(async () => render([{ ...first, text: "Find this growing response" }, second]));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    const form = searchForm();
+    const key = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    await act(async () => (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => void }>)[key]
+      .onSubmit({ preventDefault: vi.fn() }));
+    expect(scroll).toHaveBeenCalledTimes(2);
+    await act(async () => onClick(button("Search conversation"))());
+    expect(allNodes(container).some(node => node.attributes.class === "chat-search__match")).toBe(false);
+    await act(async () => onClick(button("Search conversation"))());
+    expect(scroll).toHaveBeenCalledTimes(3);
+  } finally {
+    await act(async () => root.unmount());
+    scroll.mockRestore();
+  }
 });
 
 it("shows one history retry after a send is blocked and clears it after recovery without losing the draft", async () => {

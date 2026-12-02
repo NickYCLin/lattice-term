@@ -56,6 +56,7 @@ import { useContinuedSessionRead } from "../app/useContinuedSessionRead";
 
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -847,7 +848,7 @@ export function ThreadPane({
   const [search, setSearch] = useState(""); const [searchIndex, setSearchIndex] = useState(0);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchMatches = useMemo(() => searchConversation(thread.items, search), [thread.items, search]);
-  const matchedItem = searchMatches[searchIndex % Math.max(1, searchMatches.length)];
+  const matchedItem = searchOpen ? searchMatches[searchIndex % Math.max(1, searchMatches.length)] : undefined;
   const toolRows = useMemo(() => chatToolRows(thread.items), [thread.items]);
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -857,7 +858,12 @@ export function ThreadPane({
   const latestGoal = thread.items.slice().reverse().find(item => item.type === "goal");
   const [delegating, setDelegating] = useState(false);
   const { ref: scrollRef, onScroll, onWheel, followBottom } = useChatScroll();
-  useEffect(() => { if (matchedItem) { const item = [...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-chat-item]") ?? [])].find(node => node.dataset.chatItem === matchedItem); item?.scrollIntoView({ block: "center", behavior: "auto" }); } }, [matchedItem, scrollRef]);
+  const scrollToMatch = useEffectEvent(() => {
+    if (!matchedItem) return;
+    const item = [...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-chat-item]") ?? [])].find(node => node.dataset.chatItem === matchedItem);
+    item?.scrollIntoView({ block: "center", behavior: "auto" });
+  });
+  useEffect(() => { scrollToMatch(); }, [search, searchIndex, searchOpen]);
   useEffect(() => { if (searchOpen) searchInput.current?.focus(); }, [searchOpen]);
 
   const running = thread.runningTurnId !== null;
