@@ -352,7 +352,9 @@ async fn desktop_composer_sends_once_from_the_real_codex_0169_resumed_screen() {
     }, "approval".into()).unwrap();
     assert_eq!(enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"must stay draft\r")).unwrap_err(), DESKTOP_PROMPT_NOT_READY);
     assert!(f.registry.approvals.take(&f.id, "approval").is_some());
-    assert_eq!(enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"synthetic desktop delivery\r")).unwrap(), 0);
+    let receipt = enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"synthetic desktop delivery\r")).unwrap();
+    assert_eq!(receipt.depth, 0);
+    assert!(receipt.queue_id.is_none());
     assert!(entry.terminal_turn_started.load(Ordering::Acquire));
     assert_eq!(f.registry.session_summary(&f.id).unwrap().state, AgentLifecycle::Working);
     assert!(entry.queued_prompts.lock().unwrap().is_empty());
@@ -372,10 +374,12 @@ async fn desktop_send_ignores_a_quoted_working_log_only_on_a_verified_resumed_ma
     f.registry.update_state_with_origin(&f.id, AgentLifecycle::Working, AgentStateSource::Heuristic, true);
     entry.prompt_screen.lock().unwrap().settle_for_test();
     *entry.last_output_at.lock().unwrap() = Instant::now() - prompt_screen::QUIET;
-    assert_eq!(enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"new desktop prompt\r")).unwrap(), 0);
+    assert_eq!(enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"new desktop prompt\r")).unwrap().depth, 0);
     assert!(entry.queued_prompts.lock().unwrap().is_empty());
     assert!(entry.terminal_turn_started.load(Ordering::Acquire));
-    assert!(enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"do not infer completion\r")).unwrap() > 0);
+    let receipt = enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"do not infer completion\r")).unwrap();
+    assert!(receipt.depth > 0);
+    assert!(receipt.queue_id.is_some());
 }
 
 #[tokio::test(flavor="multi_thread", worker_threads=2)]
