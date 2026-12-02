@@ -4,6 +4,48 @@
 
 ---
 
+## [2026.12.3](https://github.com/NickYCLin/lattice-term/compare/v2026.12.1...v2026.12.3) (2026-12-02)
+
+
+### 🛠️ 問題修正
+
+* **chat:** 佇列儲存完成後立即解鎖 ([7259a91](https://github.com/NickYCLin/lattice-term/commit/7259a914dad9232699e9d00b531603b76a2c80f3))
+* **chat:** 佇列操作完成後才立即重讀清單 ([8716626](https://github.com/NickYCLin/lattice-term/commit/87166269025df8d59351e627a313da1e0c08bf78))
+* **chat:** 依佇列識別碼更新訊息收據 ([6267059](https://github.com/NickYCLin/lattice-term/commit/626705999ba9a84a787eecfa91f54f583eec1fea))
+* **chat:** 保留各對話的封存失敗提示 ([17c313e](https://github.com/NickYCLin/lattice-term/commit/17c313e8a1adfda06d56cc6b470e2d9e43576a70))
+* **chat:** 保留終端對話的排隊失敗原因 ([cba49c2](https://github.com/NickYCLin/lattice-term/commit/cba49c2c62599a3479907a67b3137fc01a1c58f2))
+* **chat:** 修正原生紀錄更新後仍顯示等待 ([93a8f0f](https://github.com/NickYCLin/lattice-term/commit/93a8f0fe905b6eaa76b0f34ad769b2ecefb529eb))
+* **chat:** 修正已封存對話被誤判失敗 ([d19adf1](https://github.com/NickYCLin/lattice-term/commit/d19adf18c0340d06dbe66f35b2bf81d3f610e547))
+* **chat:** 允許隱藏等待原生紀錄的提示 ([1c05f01](https://github.com/NickYCLin/lattice-term/commit/1c05f01b5ec3eaa36353d4de8c8625f264998c74))
+* **chat:** 內容高度變動時維持對話捲動位置 ([5923189](https://github.com/NickYCLin/lattice-term/commit/5923189aa3101f3066565894d0c287b99706eab4))
+* **chat:** 分叉期間封存時顯示可重試提示 ([b25b18c](https://github.com/NickYCLin/lattice-term/commit/b25b18cbdd94aac15471f142eeab3b6a1535f026))
+* **chat:** 切回終端對話時保留佇列操作狀態 ([7682e99](https://github.com/NickYCLin/lattice-term/commit/7682e990b1166d2e24e56d316d13ede219d0a37a))
+* **chat:** 切回終端對話時保留附件送出錯誤 ([95c0ec9](https://github.com/NickYCLin/lattice-term/commit/95c0ec9820d60e743fe671b7eb54a57c6e075a53))
+* **chat:** 切換對話後保留送出失敗提示 ([a2eb6a3](https://github.com/NickYCLin/lattice-term/commit/a2eb6a30af9cfdb9b2d70444b4394f82b008609f))
+* **chat:** 切換對話時不阻擋佇列編輯 ([3a733a0](https://github.com/NickYCLin/lattice-term/commit/3a733a0ddacb32cba58f3deb8471f75c489ad032))
+* **chat:** 切換畫面時共用對話紀錄讀取 ([0fcc3ea](https://github.com/NickYCLin/lattice-term/commit/0fcc3ea8bce63734f4174d267d04a96fed0c9c67))
+* **chat:** 合併對話紀錄的讀取提示 ([f255de1](https://github.com/NickYCLin/lattice-term/commit/f255de14885f0615e21297ffc91168c13b379123))
+* **chat:** 存檔成功後才移除待送訊息 ([5dacd01](https://github.com/NickYCLin/lattice-term/commit/5dacd01b59045b7680b7774c55e91f5dcb65936b))
+* **chat:** 封存期間暫緩同一對話的送出 ([effc8fd](https://github.com/NickYCLin/lattice-term/commit/effc8fd3a24f34f927a8286aac006acaf1b18017))
+* **chat:** 指引使用者處理終端送出限制 ([c9a27e2](https://github.com/NickYCLin/lattice-term/commit/c9a27e2f94b6fcc0dbe3b18b08e8a2844d4633d8))
+* **chat:** 移除重複的歷史讀取提示 ([6835709](https://github.com/NickYCLin/lattice-term/commit/683570911c9eb1c78146055611975f3c8daa242e))
+* **chat:** 等歷史讀取完成再送出佇列 ([d15446d](https://github.com/NickYCLin/lattice-term/commit/d15446d9d9e902c38cea036d64c459da352313bd))
+* **chat:** 精簡手動送出的就緒提示 ([6ad7576](https://github.com/NickYCLin/lattice-term/commit/6ad7576af74da456e65c07e6b072a0f6d9e93812))
+* **chat:** 終端提示送出後回到對話底部 ([6651706](https://github.com/NickYCLin/lattice-term/commit/665170622f6d06b7fae641250e70ecabe95c2115))
+* **chat:** 讓主對話與側聊各自讀取歷史 ([5c1a27c](https://github.com/NickYCLin/lattice-term/commit/5c1a27c7ad3f089e1974dbfd137c01f449c63c30))
+* **chat:** 避免串流回覆拉走搜尋位置 ([e59570f](https://github.com/NickYCLin/lattice-term/commit/e59570f844d1e2215e83429efc1d840a83c44af4))
+* **chat:** 避免佇列查詢拖住即時訊息對帳 ([95f4019](https://github.com/NickYCLin/lattice-term/commit/95f4019a6fa8f8f8ffeb45ac9c58654462588faf))
+* **chat:** 避免切換側聊時視窗重疊 ([08da440](https://github.com/NickYCLin/lattice-term/commit/08da4406136f391bdff188456fb5e6442e19419b))
+* **chat:** 避免待送訊息提早消失 ([d2832d7](https://github.com/NickYCLin/lattice-term/commit/d2832d7ee200b2787d5089e33fe912cf991b270d))
+* **chat:** 避免待送訊息被同文紀錄誤消 ([2528344](https://github.com/NickYCLin/lattice-term/commit/2528344df2026208e65f832dc421b8846c6bd074))
+* **chat:** 避免未送出的 Codex 訊息卡住回合 ([4aaa0d2](https://github.com/NickYCLin/lattice-term/commit/4aaa0d2655ed0cb6ffdcdc95505542184ccd8c39))
+* **chat:** 避免終端佇列重複顯示修改失敗 ([3bbde33](https://github.com/NickYCLin/lattice-term/commit/3bbde339903529c6925627ae106ee1b60d1d76fe))
+* **chat:** 避免舊的就緒結果覆蓋重新對帳 ([27d02b4](https://github.com/NickYCLin/lattice-term/commit/27d02b4f417595fa3a9d86fe9a5f2ab108c2540f))
+* **chat:** 還原舊對話時保留新的封存提示 ([b9921b5](https://github.com/NickYCLin/lattice-term/commit/b9921b53db9304671480de83142bbccd3f86cac2))
+* **chat:** 重試讀取時保留原本的錯誤提示 ([0647595](https://github.com/NickYCLin/lattice-term/commit/0647595e9dcd2c3a2115fb647acf1c1ce5dc3753))
+* **chat:** 關閉終端搜尋時移除訊息高亮 ([1aa7fe5](https://github.com/NickYCLin/lattice-term/commit/1aa7fe56efbe76f6eb76236d6f1779dd963f4525))
+* **mcp:** 開啟連線時沿用已儲存的 SSH 跳板 ([b2834fb](https://github.com/NickYCLin/lattice-term/commit/b2834fbbf05ad5caa4bc1f2f03162f957fc44a8f))
+
 ## [2026.12.1](https://github.com/NickYCLin/lattice-term/compare/v2026.11.28...v2026.12.1) (2026-11-30)
 
 
