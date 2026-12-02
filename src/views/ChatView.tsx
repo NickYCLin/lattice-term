@@ -733,7 +733,11 @@ export function ChatView({
             tag={tag}
             accountProfiles={accountProfiles}
             theme={theme}
-            onSideChat={() => { const side = chat.createThread({ definitionId: active.definitionId, workingDirectory: active.workingDirectory, model: active.model, permission: active.permission, accountProfileId: active.accountProfileId, provider: active.provider, proxyId: active.proxyId, activate: false }); setSideThreadId(side.id); }}
+            onSideChat={() => {
+              const side = chat.createThread({ definitionId: active.definitionId, workingDirectory: active.workingDirectory, model: active.model, permission: active.permission, accountProfileId: active.accountProfileId, provider: active.provider, proxyId: active.proxyId, activate: false });
+              setSideSessionId(null);
+              setSideThreadId(side.id);
+            }}
             continueInSession={sessionLaunchForThread(active, active.workingDirectory || "general",
               agents.catalog, accountProfiles, proxies) && !active.archived
               ? () => void continueInSession(active) : undefined}

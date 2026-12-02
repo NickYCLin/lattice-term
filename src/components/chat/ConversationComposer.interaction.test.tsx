@@ -572,6 +572,39 @@ it("moves to chat search matches only when the reader searches or navigates", as
   }
 });
 
+it("replaces a pinned session side pane with the new thread side pane", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const session = fakeSession({ sessionId: "side-session", stateSource: "integration" });
+  const agents = fakeAgentApi({ sessions: [session] });
+  const automations = fakeAutomationsApi();
+  const main = fakeThread({ id: "side-main" });
+  const side = fakeThread({ id: "side-thread" });
+  const setSideHistoryThreadId = vi.fn();
+  const chat = fakeChatApi({ threads: [main, side], activeThreadId: main.id,
+    createThread: vi.fn(() => side), setSideHistoryThreadId });
+  const render = (sessionId: string | null) => root.render(<I18nProvider locale="en"><ChatView agents={agents}
+    chat={chat} automations={automations} workspaceSessionId={sessionId} onSelectWorkspaceSession={() => {}}
+    onOpenSession={() => {}} /></I18nProvider>);
+  const button = (label: string) => allNodes(container).find(node => node.tagName === "BUTTON" && node.textContent === label)!;
+  const panes = () => allNodes(container).filter(node => node.tagName === "ASIDE" && node.attributes.class === "chat-side-pane");
+  try {
+    await act(async () => render(session.sessionId));
+    await act(async () => onClick(button("Side chat"))());
+    expect(panes().length).toBe(1);
+    await act(async () => render(null));
+    await act(async () => onClick(button("Side chat"))());
+    expect(panes().length).toBe(1);
+    expect(setSideHistoryThreadId).toHaveBeenLastCalledWith(side.id);
+    await act(async () => onClick(button("Close side chat"))());
+    expect(panes().length).toBe(0);
+    expect(setSideHistoryThreadId).toHaveBeenLastCalledWith(null);
+    await act(async () => onClick(button("Side chat"))());
+    expect(panes().length).toBe(1);
+    expect(setSideHistoryThreadId).toHaveBeenLastCalledWith(side.id);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("shows one history retry after a send is blocked and clears it after recovery without losing the draft", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
