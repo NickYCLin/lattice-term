@@ -35,7 +35,9 @@ it("keeps the source unchanged and continues the confirmed native fork without a
     await act(async () => { operation = runtime.chat.nativeFork("source", "分支"); });
     expect(runtime.chat.getThread("source")?.pendingOperation).toBe("fork");
     await expect(runtime.chat.send("source", "must not send")).rejects.toThrow("operation");
-    await expect(runtime.chat.removeThread("source")).rejects.toThrow("operation");
+    await act(async () => { await runtime.chat.removeThread("source"); });
+    expect(runtime.chat.removal).toMatchObject({ id: "source", pending: false, error: expect.stringContaining("operation") });
+    expect(invoke.mock.calls.some(([command]) => command === "agent_chat_close")).toBe(false);
     await act(async () => { resolve({ nativeSessionId: "native-fork", model: "reported-model", provider: "source-adapter" }); await operation; });
     const fork = runtime.chat.threads.find(thread => thread.id !== "source")!;
     expect(fork).toMatchObject({ nativeSessionId: "native-fork", handoff: null, reportedProvider: "source-adapter" });
@@ -46,6 +48,10 @@ it("keeps the source unchanged and continues the confirmed native fork without a
     expect(sent.request.nativeSessionId).toBe("native-fork");
     expect(sent.request.prompt).toBe("continue");
     expect(desktopChatAccess.defaultShares.has(fork.id)).toBe(true);
+    await act(async () => { await runtime.chat.removeThread("source"); });
+    expect(runtime.chat.getThread("source")).toBeUndefined();
+    expect(runtime.chat.removal).toBeNull();
+    expect(runtime.chat.getThread(fork.id)).toBeDefined();
   } finally { await act(async () => { runtime.root.unmount(); }); }
 });
 it("does not fall back to the default account when a source profile is missing", async () => {

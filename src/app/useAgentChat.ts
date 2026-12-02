@@ -638,15 +638,25 @@ export function useAgentChat(
     );
   }, []);
 
+  const reportRemovalFailure = useCallback((id: string, error: string) => {
+    const failure = { id, pending: false, error };
+    setRemovalErrors(current => current.some(entry => entry.id === id)
+      ? current.map(entry => entry.id === id ? failure : entry)
+      : [...current, failure]);
+  }, []);
+
   const remove = useCallback(async (id: string, profileConfigPath?: string | null) => {
-    if (threadsRef.current.find(thread => thread.id === id)?.pendingOperation) throw new Error("Wait for the native operation to finish before deleting this conversation.");
     if (removals.current.has(id)) return;
+    const threadToDelete = threadsRef.current.find(thread => thread.id === id);
+    if (threadToDelete?.pendingOperation) {
+      reportRemovalFailure(id, "Wait for the native operation to finish before deleting this conversation.");
+      return;
+    }
     removals.current.add(id);
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.map(entry => entry.id === id ? { ...entry, pending: true } : entry)
       : current);
     completionTracker.current.cancel(id);
-    const threadToDelete = threadsRef.current.find((thread) => thread.id === id);
     // A Codex thread keeps a server alive between turns; closing the thread
     // must end it whether or not a turn is running. A mirror of a subtask on
     // another machine has no local thread to close.
@@ -664,10 +674,7 @@ export function useAgentChat(
           }
       } catch (reason) {
         removals.current.delete(id);
-        const failure = { id, pending: false, error: reason instanceof Error ? reason.message : String(reason) };
-        setRemovalErrors(current => current.some(entry => entry.id === id)
-          ? current.map(entry => entry.id === id ? failure : entry)
-          : [...current, failure]);
+        reportRemovalFailure(id, reason instanceof Error ? reason.message : String(reason));
         return;
       }
     }
@@ -696,7 +703,7 @@ export function useAgentChat(
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.filter(entry => entry.id !== id)
       : current);
-  }, []);
+  }, [reportRemovalFailure]);
 
   const undoArchive = useCallback(async () => {
     const receipt = archivedThread.current;
