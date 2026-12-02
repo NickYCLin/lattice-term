@@ -40,6 +40,31 @@ it("does not read the queue of a closed session", async () => {
   } finally { await act(async () => root.unmount()); }
 });
 
+it.each(["edited", null])("settles a confirmed queue change without waiting for readback (%s)", async text => {
+  const root = createRoot(installFakeDom() as unknown as Element);
+  const prompt: AgentQueuedPrompt = { id: "one", text: "original", data: "expected", editable: true };
+  let finishRead!: (prompts: AgentQueuedPrompt[]) => void;
+  const readQueue = vi.fn().mockResolvedValueOnce([prompt])
+    .mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+  const editQueuedPrompt = vi.fn().mockResolvedValue(true);
+  const agents = fakeAgentApi({ readQueue, editQueuedPrompt });
+  let api!: ReturnType<typeof useSessionPromptQueue>;
+  const done = vi.fn();
+  function Probe() { api = useSessionPromptQueue("confirmed-change", agents); return null; }
+  try {
+    await act(async () => root.render(<Probe />));
+    await act(async () => { void api.save(prompt, text).then(done); });
+    expect(readQueue).toHaveBeenCalledTimes(2);
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+    expect(api.editing).toBe(false);
+    if (text === null) expect(api.prompts).toEqual([]);
+    const updated = text === null ? [] : [{ ...prompt, text, data: "updated" }];
+    await act(async () => finishRead(updated));
+    expect(api.prompts).toEqual(updated);
+    expect(agents.enqueue).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("reports backend save failures without resending the prompt", async () => {
   const root = createRoot(installFakeDom() as unknown as Element);
   const prompt: AgentQueuedPrompt = { id: "one", text: "original", data: "expected", editable: true };

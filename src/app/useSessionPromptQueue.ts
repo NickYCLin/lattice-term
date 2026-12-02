@@ -12,7 +12,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
   const active = useRef(sessionId);
   active.current = sessionId;
   const { readQueue, editQueuedPrompt } = agents;
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (preserveError = false) => {
     if (!enabled) return;
     const revision = generation.current;
     const request = ++readRevision.current;
@@ -20,7 +20,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
       const next = await readQueue(sessionId);
       if (active.current === sessionId && revision === generation.current && request === readRevision.current) {
         setPrompts(next);
-        setError(null);
+        if (!preserveError) setError(null);
       }
     } catch (reason) {
       if (active.current === sessionId && revision === generation.current && request === readRevision.current) {
@@ -53,8 +53,9 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
       const changed = await editQueuedPrompt(sessionId, prompt, text);
       if (changed) replaceSessionSubmission(sessionId, prompt.id, text);
       if (active.current === sessionId && revision === generation.current) {
-        await refresh();
-        if (!changed && active.current === sessionId && revision === generation.current) setError("queue-message-changed");
+        if (changed && text === null) setPrompts(current => current.filter(item => item.id !== prompt.id));
+        setError(changed ? null : "queue-message-changed");
+        void refresh(!changed);
       }
       return changed;
     } catch (reason) {
