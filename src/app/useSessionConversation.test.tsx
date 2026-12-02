@@ -220,6 +220,41 @@ it("reads the selected session, rejects stale reads and sends only through that 
   } finally { vi.useRealTimers(); vi.clearAllMocks(); }
 });
 
+it("reuses a slow transcript read when the session moves between panes", async () => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  let finish!: (value: SessionConversationSnapshot) => void;
+  const slowRead = new Promise<SessionConversationSnapshot>(resolve => { finish = resolve; });
+  const read = vi.fn((sessionId: string) => sessionId === "slow-pane"
+    ? slowRead : Promise.resolve(snapshot([{ role: "assistant", text: "other transcript" }])));
+  invoke.mockImplementation((command: string, args: { sessionId: string }) =>
+    command === "agent_session_conversation_snapshot" ? read(args.sessionId) : Promise.resolve(null));
+  const agents = fakeAgentApi();
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe({ sessionId }: { sessionId: string }) { api = useSessionConversation(sessionId, agents, false); return null; }
+  try {
+    await act(async () => root.render(<Probe key="main-slow" sessionId="slow-pane" />));
+    await act(async () => root.render(<Probe key="main-other" sessionId="other-pane" />));
+    expect(api.messages[0].text).toBe("other transcript");
+    await act(async () => root.render(<Probe key="side-slow" sessionId="slow-pane" />));
+    expect(api.loading).toBe(true);
+    expect(read.mock.calls).toEqual([["slow-pane"], ["other-pane"]]);
+    await act(async () => { finish(snapshot([{ role: "assistant", text: "slow transcript" }])); });
+    expect(api.loading).toBe(false);
+    expect(api.messages[0].text).toBe("slow transcript");
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockResolvedValueOnce(snapshot([{ role: "assistant", text: "new reply" }]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(read.mock.calls).toEqual([["slow-pane"], ["other-pane"], ["slow-pane"]]);
+    expect(api.messages[0].text).toBe("new reply");
+  } finally {
+    await act(async () => root.unmount());
+    finish(snapshot());
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  }
+});
+
 it("shows live output during a slow transcript read and preserves the actual read error", async () => {
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);
@@ -484,6 +519,31 @@ it("serializes reads across ID capture and rejects the old identity's result", a
     expect(api.truncated).toBe(true);
     await act(async () => { root.unmount(); });
   } finally { vi.useRealTimers(); vi.clearAllMocks(); }
+});
+
+it("waits for an in-flight snapshot before starting an explicitly requested refresh", async () => {
+  vi.useFakeTimers();
+  const root = createRoot(installFakeDom() as unknown as Element);
+  let finish!: (value: SessionConversationSnapshot) => void;
+  const read = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue(snapshot([{ role: "assistant", text: "fresh transcript" }]));
+  invoke.mockImplementation((command: string) => command === "agent_session_conversation_snapshot" ? read() : Promise.resolve(null));
+  const agents = fakeAgentApi();
+  let api!: ReturnType<typeof useSessionConversation>;
+  function Probe() { api = useSessionConversation("manual-refresh", agents, false); return null; }
+  try {
+    await act(async () => root.render(<Probe />));
+    await act(async () => api.refresh());
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(snapshot([{ role: "assistant", text: "superseded transcript" }])); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(api.messages.map(message => message.text)).toEqual(["fresh transcript"]);
+  } finally {
+    await act(async () => root.unmount());
+    finish(snapshot());
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  }
 });
 
 it("keeps the last readable snapshot and truncation notice when a retry fails", async () => {

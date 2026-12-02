@@ -27,6 +27,8 @@ export interface SessionConversationSnapshot {
   truncated: boolean;
 }
 
+const inFlightReads = new Map<string, { nativeId: string | null; result: Promise<SessionConversationSnapshot> }>();
+
 /** A permission prompt the CLI shows in its terminal right now. */
 export interface SessionApprovalRequest {
   requestId: string;
@@ -44,7 +46,6 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
   const nativeSessionId = agents.sessions.find(session => session.sessionId === sessionId)?.capturedSessionId ?? null;
   const readQueue = useRef(agents.readQueue);
   readQueue.current = agents.readQueue;
-  const inFlightReads = useRef(new Map<string, Promise<SessionConversationSnapshot>>());
   const [history, dispatchMessages] = useReducer(sessionMessageReducer, initialSessionMessages);
   const messages = history.messages;
   const [availability, setAvailability] = useState<SessionConversationSnapshot["availability"]>("waitingForIdentity");
@@ -55,6 +56,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
   const [diagnostics, setDiagnostics] = useState<import("./nativeReadDiagnostics").NativeReadDiagnostics>();
   const readIdentity = useRef<string | null>(null);
   const [readRevision, setReadRevision] = useState(0);
+  const handledReadRevision = useRef(0);
   const [truncated, setTruncated] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -162,6 +164,8 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const identity = JSON.stringify([sessionId, nativeSessionId]);
+    let needsFreshRead = handledReadRevision.current !== readRevision;
+    handledReadRevision.current = readRevision;
     let checkingQueue = false;
     let departed = new Set<(typeof submitted)[number]>();
     if (readIdentity.current !== identity) {
@@ -178,15 +182,23 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     const slowTimer = setTimeout(() => { if (!disposed) setSlow(true); }, 8000);
     async function read() {
       try {
-        const previous = inFlightReads.current.get(sessionId);
-        if (previous) await previous.catch(() => undefined);
+        let pending = inFlightReads.get(sessionId);
+        while (pending && (needsFreshRead || pending.nativeId !== nativeSessionId)) {
+          await pending.result.catch(() => undefined);
+          if (disposed) return;
+          pending = inFlightReads.get(sessionId);
+        }
         if (disposed) return;
-        const checkedBeforeRead = departed;
-        const pending = invoke<SessionConversationSnapshot>("agent_session_conversation_snapshot", { sessionId });
-        inFlightReads.current.set(sessionId, pending);
-        const next = await pending.finally(() => {
-          if (inFlightReads.current.get(sessionId) === pending) inFlightReads.current.delete(sessionId);
-        });
+        const checkedBeforeRead = pending ? undefined : departed;
+        if (!pending) {
+          const result = invoke<SessionConversationSnapshot>("agent_session_conversation_snapshot", { sessionId }).finally(() => {
+            if (inFlightReads.get(sessionId)?.result === result) inFlightReads.delete(sessionId);
+          });
+          pending = { nativeId: nativeSessionId, result };
+          inFlightReads.set(sessionId, pending);
+        }
+        needsFreshRead = false;
+        const next = await pending.result;
         if (!disposed) {
           dispatchMessages({ kind: "snapshot", messages: next.messages });
           setAvailability(next.availability);
@@ -197,7 +209,7 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
           setReadError(null);
           reconcileSessionSubmissions(sessionId, next.messages);
           const current = sessionSubmittedPrompts(sessionId);
-          const checked = new Set(current.filter(prompt => checkedBeforeRead.has(prompt) && departed.has(prompt))
+          const checked = new Set(current.filter(prompt => checkedBeforeRead?.has(prompt) && departed.has(prompt))
             .map(prompt => prompt.id));
           if (checked.size > 0) reconcileSessionSubmissions(sessionId, next.messages, { checked, waiting: new Set() });
           if (!checkingQueue) void checkQueue(next.messages);
