@@ -11,6 +11,51 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("./notificationSounds", () => ({ playCompletionSound: async () => "disabled" }));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("keeps failed archives retryable when another archive succeeds", async () => {
+  const container = installFakeDom();
+  vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("removeEventListener", () => {});
+  const failing = new Set(["first-failure", "second-failure"]);
+  let finishSuccessfulArchive!: () => void;
+  invoke.mockImplementation(async (command, args) => {
+    if (command === "agent_chat_delete_native_conversation") {
+      if (failing.has(args.nativeSessionId)) throw new Error(args.nativeSessionId);
+      if (args.nativeSessionId === "slow-success") return new Promise<void>(resolve => { finishSuccessfulArchive = resolve; });
+    }
+    if (command === "agent_chat_local_history_snapshot") return { messages: [], truncated: false, archived: false };
+    if (command === "agent_chat_supported") return ["codex"];
+  });
+  let chat!: AgentChatApi;
+  function Probe() { chat = useAgentChat(); return null; }
+  const root = createRoot(container as unknown as Element);
+  const history = { entries: [], profileKey: "[]" } as unknown as NativeHistory;
+  try {
+    await act(async () => root.render(<NativeHistoryContext.Provider value={history}><Probe /></NativeHistoryContext.Provider>));
+    const importConversation = (nativeSessionId: string) => chat.importNativeConversation({
+      definitionId: "codex", nativeSessionId, workingDirectory: "/fixture", title: nativeSessionId, accountProfileId: null, messages: [],
+    }).id;
+    let slowId = "", firstId = "", secondId = "";
+    await act(async () => {
+      slowId = importConversation("slow-success");
+      firstId = importConversation("first-failure");
+      secondId = importConversation("second-failure");
+    });
+    await act(async () => { void chat.removeThread(slowId); });
+    await act(async () => chat.removeThread(firstId));
+    await act(async () => chat.removeThread(secondId));
+    await act(async () => finishSuccessfulArchive());
+    expect(chat.getThread(slowId)).toBeUndefined();
+    expect(chat.removal).toEqual({ id: firstId, pending: false, error: "first-failure" });
+    failing.delete("first-failure");
+    await act(async () => chat.removeThread(firstId));
+    expect(chat.getThread(firstId)).toBeUndefined();
+    expect(chat.removal).toEqual({ id: secondId, pending: false, error: "second-failure" });
+    await act(async () => chat.dismissRemovalError());
+    expect(chat.removal).toBeNull();
+    expect(chat.getThread(secondId)).toBeDefined();
+  } finally { await act(async () => root.unmount()); }
+});
+
 
 it.each(["succeeds", "fails"] as const)("preserves archive recovery when an earlier restore %s", async restoreOutcome => {
   const container = installFakeDom();

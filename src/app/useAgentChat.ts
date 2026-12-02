@@ -270,10 +270,12 @@ export function useAgentChat(
   completionNotification = false,
 ): AgentChatApi {
   const removals = useRef(new Set<string>());
-  const [removal, setRemoval] = useState<AgentChatApi["removal"]>(null);
+  const [removalErrors, setRemovalErrors] = useState<NonNullable<AgentChatApi["removal"]>[]>([]);
+  const removal = removalErrors[0] ?? null;
   const dismissRemovalError = useCallback(() => {
-    setRemoval(current => current?.error && !current.pending ? null : current);
-  }, []);
+    if (!removal) return;
+    setRemovalErrors(current => current.filter(entry => entry.id !== removal.id || entry.pending));
+  }, [removal]);
   const [archivedReceipt, setArchivedReceipt] = useState<AgentChatApi["archivedReceipt"]>(null);
   const archivedThread = useRef<{ thread: ChatThread; profile: string | null } | null>(null);
   const restoringArchive = useRef(false);
@@ -640,7 +642,9 @@ export function useAgentChat(
     if (threadsRef.current.find(thread => thread.id === id)?.pendingOperation) throw new Error("Wait for the native operation to finish before deleting this conversation.");
     if (removals.current.has(id)) return;
     removals.current.add(id);
-    setRemoval({ id, pending: true, error: null });
+    setRemovalErrors(current => current.some(entry => entry.id === id)
+      ? current.map(entry => entry.id === id ? { ...entry, pending: true } : entry)
+      : current);
     completionTracker.current.cancel(id);
     const threadToDelete = threadsRef.current.find((thread) => thread.id === id);
     // A Codex thread keeps a server alive between turns; closing the thread
@@ -660,7 +664,10 @@ export function useAgentChat(
           }
       } catch (reason) {
         removals.current.delete(id);
-        setRemoval({ id, pending: false, error: reason instanceof Error ? reason.message : String(reason) });
+        const failure = { id, pending: false, error: reason instanceof Error ? reason.message : String(reason) };
+        setRemovalErrors(current => current.some(entry => entry.id === id)
+          ? current.map(entry => entry.id === id ? failure : entry)
+          : [...current, failure]);
         return;
       }
     }
@@ -686,7 +693,9 @@ export function useAgentChat(
       return remaining[0]?.id ?? null;
     });
     removals.current.delete(id);
-    setRemoval(null);
+    setRemovalErrors(current => current.some(entry => entry.id === id)
+      ? current.filter(entry => entry.id !== id)
+      : current);
   }, []);
 
   const undoArchive = useCallback(async () => {
