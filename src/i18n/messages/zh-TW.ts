@@ -308,6 +308,7 @@ export const zhTW = {
   "sessionChat.readiness.approval_pending": "還有待確認的權限請求。",
   "sessionChat.readiness.terminal_output_unsettled": "終端輸出剛更新，請稍候再對帳。",
   "sessionChat.readiness.terminal_screen_unknown": "無法確認終端畫面是否已回到提示列。",
+  "sessionChat.readiness.terminal_input_not_empty": "終端輸入欄不是空的。請先開啟終端確認內容，再試著送出。",
   "sessionChat.readiness.desktop_editing": "終端仍有未完成的人工輸入，先處理或送出後再試。",
   "sessionChat.readiness.desktop_paste_incomplete": "終端貼上尚未完成。",
   "sessionChat.readiness.desktop_escape_incomplete": "終端快捷鍵輸入尚未完成。",

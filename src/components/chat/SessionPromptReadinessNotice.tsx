@@ -7,11 +7,13 @@ export function SessionPromptReadinessNotice({
   pending,
   error,
   onReconcile,
+  onOpenTerminal,
 }: {
   readiness: PromptReadiness | null;
   pending?: boolean;
   error?: string | null;
   onReconcile: () => void;
+  onOpenTerminal?: () => void;
 }) {
   const { t } = useI18n();
   const blockers = readiness?.blockers ?? [];
@@ -22,11 +24,16 @@ export function SessionPromptReadinessNotice({
     <Callout
       tone="warn"
       title={t("sessionChat.unconfirmed")}
-      actions={
+      actions={<>
+        {onOpenTerminal && (blockers.includes("terminal_input_not_empty") || blockers.includes("desktop_editing") || blockers.includes("input_profile_unsupported")) && (
+          <button type="button" className="button button--ghost button--sm" onClick={onOpenTerminal}>
+            {t("chat.terminal")}
+          </button>
+        )}
         <button type="button" className="button button--ghost button--sm" disabled={pending} onClick={onReconcile}>
           {t("sessionChat.reconcile")}
         </button>
-      }
+      </>}
     >
       {stuck && <p>{t("sessionChat.readinessStuck", { seconds: stuckSeconds })}</p>}
       {blockers.map(code => {

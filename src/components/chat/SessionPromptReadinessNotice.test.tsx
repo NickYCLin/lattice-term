@@ -6,7 +6,7 @@ import { SessionPromptReadinessNotice } from "./SessionPromptReadinessNotice";
 function render(readiness: Parameters<typeof SessionPromptReadinessNotice>[0]["readiness"]) {
   return renderToStaticMarkup(
     <I18nProvider locale="zh-TW">
-      <SessionPromptReadinessNotice readiness={readiness} onReconcile={() => {}} />
+      <SessionPromptReadinessNotice readiness={readiness} onOpenTerminal={() => {}} onReconcile={() => {}} />
     </I18nProvider>,
   );
 }
@@ -28,4 +28,11 @@ it("explains stuck MCP blockers in Traditional Chinese and offers reconcile", ()
 it("hides the notice once readiness is restored", () => {
   const html = render({ ready: true, blockers: [], basis: "completed_native_turn", unconfirmedMs: null });
   expect(html).toBe("");
+});
+
+it("offers the terminal when native input still needs review", () => {
+  const html = render({ ready: false, blockers: ["terminal_input_not_empty"], basis: "unconfirmed", unconfirmedMs: null });
+  expect(html).toContain("終端輸入欄不是空的");
+  expect(html.match(/<button/g)).toHaveLength(2);
+  expect(html).not.toContain("terminal_input_not_empty");
 });

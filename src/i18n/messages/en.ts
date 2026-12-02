@@ -316,6 +316,7 @@ export const en: Messages = {
   "sessionChat.readiness.approval_pending": "An approval request is still waiting.",
   "sessionChat.readiness.terminal_output_unsettled": "The terminal just produced output. Wait a moment and reconcile again.",
   "sessionChat.readiness.terminal_screen_unknown": "The terminal screen could not be confirmed as a ready prompt.",
+  "sessionChat.readiness.terminal_input_not_empty": "The terminal input is not empty. Open the terminal to review it before sending again.",
   "sessionChat.readiness.desktop_editing": "There is unfinished typable input in the terminal. Finish or clear it first.",
   "sessionChat.readiness.desktop_paste_incomplete": "A terminal paste is still in progress.",
   "sessionChat.readiness.desktop_escape_incomplete": "A terminal shortcut sequence is still in progress.",

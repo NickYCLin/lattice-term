@@ -403,7 +403,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
           ? t("sessionChat.permission.gone")
           : t("sessionChat.permission.failed", { detail: conversation.answerError })}</p>}
         {waitingForReady && <Callout tone="warn">{t("sessionChat.notReady")}</Callout>}
-        {unconfirmed && <SessionPromptReadinessNotice readiness={readiness.value} pending={readiness.pending} error={readiness.error} onReconcile={() => { void readiness.reconcile(); }} />}
+        {unconfirmed && <SessionPromptReadinessNotice readiness={readiness.value} pending={readiness.pending} error={readiness.error} onOpenTerminal={onOpenTerminal} onReconcile={() => { void readiness.reconcile(); }} />}
         {queuedCount > 0 && <div role="status">
           <p>{t("sessionChat.queued", { count: queuedCount })}</p>
           {!working && session.stateSource === "heuristic" && <p>{t("sessionChat.queuedWaiting")}</p>}

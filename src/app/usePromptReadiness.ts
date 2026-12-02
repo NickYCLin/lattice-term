@@ -20,6 +20,7 @@ const READINESS_MESSAGE_KEYS = {
   approval_pending: "sessionChat.readiness.approval_pending",
   terminal_output_unsettled: "sessionChat.readiness.terminal_output_unsettled",
   terminal_screen_unknown: "sessionChat.readiness.terminal_screen_unknown",
+  terminal_input_not_empty: "sessionChat.readiness.terminal_input_not_empty",
   desktop_editing: "sessionChat.readiness.desktop_editing",
   desktop_paste_incomplete: "sessionChat.readiness.desktop_paste_incomplete",
   desktop_escape_incomplete: "sessionChat.readiness.desktop_escape_incomplete",
