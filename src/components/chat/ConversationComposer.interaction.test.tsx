@@ -9,6 +9,7 @@ import { fakeAgentApi, fakeAutomationsApi, fakeChatApi, fakeDefinition, fakeSess
 import { SessionConversationPane } from "./SessionConversationPane";
 import { desktopChatAccess } from "../../app/desktopChat";
 import { removeConversationDraft } from "../../app/useConversationDraft";
+import { NativeHistoryGateError } from "../../app/nativeHistoryGate";
 import { QueuedPromptEditor } from "./QueuedPromptEditor";
 import { SessionPromptQueue } from "./SessionPromptQueue";
 import { ConversationReadProgress } from "./ConversationReadProgress";
@@ -522,6 +523,42 @@ it("keeps a failed pending send and its error on the original conversation", asy
     expect(chat.send).toHaveBeenCalledTimes(2);
     expect(inputProps(container).value).toBe("");
     expect(container.textContent).not.toContain("fixture send rejected");
+  } finally { await act(async () => root.unmount()); }
+});
+
+it("shows one history retry after a send is blocked and clears it after recovery without losing the draft", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const thread = fakeThread({ id: "composer-draft-a", nativeSessionId: "native", nativeHistorySource: true });
+  let ready = true;
+  let error: string | null = null;
+  const refresh = vi.fn();
+  const chat = fakeChatApi({ threads: [thread], activeThreadId: thread.id,
+    isThreadHistoryReady: () => ready,
+    getNativeRead: () => ({ threadId: thread.id, ready, loading: false, error, refresh }) });
+  vi.mocked(chat.send).mockRejectedValueOnce(new NativeHistoryGateError("disk busy"));
+  const render = () => root.render(<I18nProvider locale="zh-TW"><ChatView agents={fakeAgentApi()} chat={chat}
+    automations={fakeAutomationsApi()} onOpenSession={() => {}} /></I18nProvider>);
+  const retries = () => allNodes(container).filter(node => node.tagName === "BUTTON" && node.textContent === "重新讀取");
+  try {
+    await act(async () => render());
+    await act(async () => inputProps(container).onChange({ target: { value: "Retained draft" } }));
+    const form = allNodes(container).find(node => node.tagName === "FORM")!;
+    const key = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    await act(async () => {
+      await (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>)[key]
+        .onSubmit({ preventDefault: vi.fn() });
+      ready = false;
+      error = "disk busy";
+      render();
+    });
+    expect(retries().length).toBe(1);
+    expect(container.textContent?.match(/disk busy/g)).toHaveLength(1);
+    await act(async () => { ready = true; error = null; render(); });
+    expect(retries()).toHaveLength(0);
+    expect(container.textContent).not.toContain("請先讀取對話紀錄再送出");
+    expect(inputProps(container).value).toBe("Retained draft");
+    expect(chat.send).toHaveBeenCalledOnce();
   } finally { await act(async () => root.unmount()); }
 });
 

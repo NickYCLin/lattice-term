@@ -32,7 +32,6 @@ import { desktopChatAccess } from "../app/desktopChat";
 import { useNativeConversationList } from "../components/chat/NativeConversationRows";
 import { ConversationReadProgress } from "../components/chat/ConversationReadProgress";
 import { NativeHistoryGateError } from "../app/nativeHistoryGate";
-import { nativeReadError } from "../app/nativeReadDiagnostics";
 import { useNativeHistory } from "../app/useNativeConversations";
 import { useFileDrop } from "../app/fileDrop";
 import { SessionConversationPane } from "../components/chat/SessionConversationPane";
@@ -866,6 +865,12 @@ export function ThreadPane({
   const nativeRead = chat.getNativeRead(thread.id);
   const removing = chat.pendingRemovals.has(thread.id);
   const awaitingNativeHistory = !chat.isThreadHistoryReady(thread);
+  const sendFailureMessage = sendFailure?.historyBlocked
+    ? awaitingNativeHistory && !nativeRead ? sendFailure.message : null
+    : sendFailure?.message;
+  useEffect(() => {
+    if (!awaitingNativeHistory && sendFailure?.historyBlocked) setSendFailure(null);
+  }, [awaitingNativeHistory, sendFailure, setSendFailure]);
   const awaitingHistory = awaitingNativeHistory || Boolean(thread.continuedInSession) || Boolean(handoffPending);
   const settingsLocked = removing || repositoryBusy || Boolean(thread.pendingOperation) || running || pendingInputs.length > 0 || awaitingHistory || pastingImage || steering;
   const directProxy = thread.provider === "cliproxyapi" && !thread.nativeSessionId;
@@ -1272,10 +1277,7 @@ export function ThreadPane({
         {removing && <p role="status">{t("chat.removal.running")}</p>}
         {thread.planMode && <span className="chat-chip">{t("chat.plan.mode")}</span>}
         {running && thread.activeOperation && <p role="status">{t(thread.activeOperation === "compact" ? "chat.compact.running" : "chat.review.running")}</p>}
-        {(notice || sendFailure) && <Callout tone="danger">{notice || sendFailure?.message}{!notice && sendFailure?.historyBlocked && <>
-          {nativeRead?.error ? <p className="session-chat__diagnostic">{nativeReadError(nativeRead.error, t)}</p> : null}
-          <button type="button" className="button button--ghost button--sm" disabled={Boolean(nativeRead?.loading)} onClick={() => { nativeRead?.refresh(); setSendFailure(null); }}>{t("history.retryRead")}</button>
-        </>}</Callout>}
+        {(notice || sendFailureMessage) && <Callout tone="danger">{notice || sendFailureMessage}</Callout>}
         {statusMessage && <p className="chat-settings__hint" role="status">{statusMessage}</p>}
         {handoffProblem && <Callout tone="danger">{handoffProblem}</Callout>}
       </header>
