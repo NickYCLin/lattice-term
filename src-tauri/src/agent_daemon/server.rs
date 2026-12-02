@@ -1428,8 +1428,17 @@ pub fn dispatch(context: &Context, body: Request) -> Result<Value, String> {
         Request::DesktopEscape { session_id } => {
             agent::send_desktop_escape(sink, registry, &session_id).map(|_| Value::Null)
         }
-        Request::Enqueue { session_id, data } => {
-            agent::enqueue(sink, registry, &session_id, &data).map(|depth| json!(depth))
+        Request::Enqueue {
+            session_id,
+            data,
+            receipt,
+        } => {
+            let result = agent::enqueue(sink, registry, &session_id, &data)?;
+            if receipt {
+                to_value(&result)
+            } else {
+                Ok(json!(result.depth))
+            }
         }
         Request::ClearQueue { session_id } => {
             agent::clear_queue(sink, registry, &session_id).map(|dropped| json!(dropped))

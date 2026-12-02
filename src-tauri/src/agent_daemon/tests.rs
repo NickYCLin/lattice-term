@@ -928,13 +928,33 @@ async fn a_controlling_observer_prompts_launches_and_cancels_once_per_request() 
 
     // Taking control back leaves sharing in place.
     use base64::Engine as _;
-    desktop
+    let legacy = desktop
         .request(Request::Enqueue {
             session_id: session.clone(),
             data: base64::engine::general_purpose::STANDARD.encode(b"user's queued task\r"),
+            receipt: false,
         })
         .await
         .unwrap();
+    assert_eq!(legacy, serde_json::json!(1));
+    let receipt = desktop
+        .request(Request::Enqueue {
+            session_id: session.clone(),
+            data: base64::engine::general_purpose::STANDARD.encode(b"user's queued task\r"),
+            receipt: true,
+        })
+        .await
+        .unwrap();
+    let queue = desktop
+        .request(Request::ReadQueue {
+            session_id: session.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(receipt["depth"], 2);
+    assert!(receipt["queueId"].is_string());
+    assert_eq!(receipt["queueId"], queue[1]["id"]);
+    assert_ne!(queue[0]["id"], queue[1]["id"]);
     observer
         .request(Request::Prompt {
             session_id: session.clone(),
@@ -944,7 +964,7 @@ async fn a_controlling_observer_prompts_launches_and_cancels_once_per_request() 
         })
         .await
         .unwrap();
-    assert_eq!(registry.list()[0].queued_prompts, 2);
+    assert_eq!(registry.list()[0].queued_prompts, 3);
     desktop
         .request(Request::ControlSet {
             session_id: session.clone(),
@@ -954,8 +974,8 @@ async fn a_controlling_observer_prompts_launches_and_cancels_once_per_request() 
         .unwrap();
     assert_eq!(
         registry.list()[0].queued_prompts,
-        1,
-        "keep only the user's prompt"
+        2,
+        "keep only the user's prompts"
     );
     assert!(observer
         .request(Request::Prompt {

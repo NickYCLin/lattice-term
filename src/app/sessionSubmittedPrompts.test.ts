@@ -46,9 +46,10 @@ describe("session submission receipts", () => {
 
   it("only hides the queued copies, not an identical message already dispatched", () => {
     recordSessionSubmission("receipt-dispatch", "same", []);
-    recordSessionSubmission("receipt-dispatch", "same", []);
+    recordSessionSubmission("receipt-dispatch", "same", [], "queued-copy");
     const pending = sessionSubmittedPrompts("receipt-dispatch");
-    expect(sessionSubmissionsNotQueued(pending, [{ text: "same" }])).toEqual([pending[0]]);
+    expect(sessionSubmissionsNotQueued(pending, [{ id: "queued-copy" }])).toEqual([pending[0]]);
+    expect(sessionSubmissionsNotQueued(pending, [{ id: "external-copy" }])).toEqual(pending);
     reconcileSessionSubmissions("receipt-dispatch", [user("same"), user("same")]);
   });
 
@@ -66,11 +67,25 @@ describe("session submission receipts", () => {
   });
 
   it("reconciles an edit against the new text without matching its older history", () => {
-    recordSessionSubmission("receipt-edit", "old", [user("new")]);
-    replaceSessionSubmission("receipt-edit", "old", "new");
+    recordSessionSubmission("receipt-edit", "old", [user("new")], "edited-copy");
+    replaceSessionSubmission("receipt-edit", "edited-copy", "new");
     reconcileSessionSubmissions("receipt-edit", [user("new")]);
     expect(sessionSubmittedPrompts("receipt-edit")).toHaveLength(1);
-    replaceSessionSubmission("receipt-edit", "new", null);
+    replaceSessionSubmission("receipt-edit", "edited-copy", null);
     expect(sessionSubmittedPrompts("receipt-edit")).toEqual([]);
+  });
+
+  it("edits and cancels only the selected queue entry among identical submissions", () => {
+    const session = "receipt-identical-edit";
+    recordSessionSubmission(session, "same", []);
+    recordSessionSubmission(session, "same", [], "first-queued");
+    recordSessionSubmission(session, "same", [], "second-queued");
+    replaceSessionSubmission(session, "first-queued", "edited");
+    expect(sessionSubmittedPrompts(session).map(prompt => prompt.text)).toEqual(["same", "edited", "same"]);
+    replaceSessionSubmission(session, "first-queued", null);
+    reconcileSessionSubmissions(session, [user("same")]);
+    expect(sessionSubmittedPrompts(session).map(prompt => prompt.queueId)).toEqual(["second-queued"]);
+    reconcileSessionSubmissions(session, [user("same"), user("same")]);
+    expect(sessionSubmittedPrompts(session)).toEqual([]);
   });
 });

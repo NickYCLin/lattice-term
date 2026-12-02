@@ -22,7 +22,7 @@ it.each(["idle", "done", "working"] as const)("checks backend readiness for a re
   vi.useFakeTimers();
   const root = createRoot(installFakeDom() as unknown as Element);
   invoke.mockImplementation((command: string) => Promise.resolve(command === "agent_session_approval" ? null : snapshot()));
-  const enqueue = vi.fn().mockRejectedValueOnce(SESSION_PROMPT_NOT_READY).mockResolvedValue(0);
+  const enqueue = vi.fn().mockRejectedValueOnce(SESSION_PROMPT_NOT_READY).mockResolvedValue({ depth: 0, queueId: null });
   const agents = fakeAgentApi({ enqueue, sessions: [fakeSession({ sessionId: "restored", state,
     stateSource: "heuristic", restoreExistingSession: true })] });
   let api!: ReturnType<typeof useSessionConversation>;
@@ -54,7 +54,7 @@ it("reads the selected session, rejects stale reads and sends only through that 
       ? new Promise(resolve => { finish = resolve; })
       : Promise.resolve(snapshot([{ role: "assistant", text: "second session" }]));
   });
-  const enqueue = vi.fn().mockRejectedValueOnce(new Error("CLI is waiting for approval")).mockResolvedValue(0);
+  const enqueue = vi.fn().mockRejectedValueOnce(new Error("CLI is waiting for approval")).mockResolvedValue({ depth: 0, queueId: null });
   const agents = fakeAgentApi({ enqueue });
   let api!: ReturnType<typeof useSessionConversation>;
   function Probe({ id }: { id: string }) { api = useSessionConversation(id, agents); return null; }

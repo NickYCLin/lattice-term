@@ -452,6 +452,8 @@ pub enum Request {
     Enqueue {
         session_id: String,
         data: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        receipt: bool,
     },
     ClearQueue {
         session_id: String,
@@ -727,6 +729,20 @@ pub(crate) fn event_channel(name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod wire_tests {
     use super::*;
+
+    #[test]
+    fn enqueue_receipt_is_opt_in_for_older_desktop_clients() {
+        let old = serde_json::json!({"type":"enqueue","sessionId":"test","data":"dGVzdA=="});
+        let request: Request = serde_json::from_value(old.clone()).unwrap();
+        assert!(matches!(request, Request::Enqueue { receipt: false, .. }));
+        assert_eq!(serde_json::to_value(request).unwrap(), old);
+        let mut new = old;
+        new["receipt"] = serde_json::Value::Bool(true);
+        assert!(matches!(
+            serde_json::from_value::<Request>(new).unwrap(),
+            Request::Enqueue { receipt: true, .. }
+        ));
+    }
 
     #[test]
     fn approval_scope_defaults_to_once_and_round_trips_session_choice() {

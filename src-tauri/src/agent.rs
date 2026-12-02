@@ -1175,6 +1175,22 @@ pub struct QueuedPromptView {
 
 static NEXT_QUEUED_PROMPT_ID: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnqueueReceipt {
+    pub depth: usize,
+    pub queue_id: Option<String>,
+}
+
+impl From<usize> for EnqueueReceipt {
+    fn from(depth: usize) -> Self {
+        Self {
+            depth,
+            queue_id: None,
+        }
+    }
+}
+
 #[cfg(windows)]
 struct CodexInputAttestation {
     context: codex_input_profile::ProbeContext,
@@ -10377,7 +10393,7 @@ pub fn enqueue(
     registry: &AgentRegistry,
     session_id: &str,
     encoded: &str,
-) -> Result<usize, String> {
+) -> Result<EnqueueReceipt, String> {
     let bytes = decode(encoded)?;
     if bytes.is_empty() {
         return Err("A queued prompt is required.".to_string());
@@ -10417,7 +10433,7 @@ pub fn enqueue(
             return Err(DESKTOP_PROMPT_NOT_READY.to_string());
         }
         send_prompt_bytes_locked(sink, registry, session_id, &bytes, None, &mut input)?;
-        return Ok(0);
+        return Ok(0.into());
     }
     drop(summary);
     enqueue_locked(sink, registry, session_id, bytes, None, &mut input)
@@ -10461,7 +10477,7 @@ fn enqueue_locked(
     bytes: Vec<u8>,
     mcp_grant_epoch: Option<u64>,
     input: &mut AgentInputControl,
-) -> Result<usize, String> {
+) -> Result<EnqueueReceipt, String> {
     let entry = registry.get(session_id)?;
 
     let (state, source, definition_id) = {
@@ -10487,10 +10503,10 @@ fn enqueue_locked(
             return Err(MCP_NOT_CONTROLLED.to_string());
         }
         send_prompt_bytes_locked(sink, registry, session_id, &bytes, mcp_grant_epoch, input)?;
-        return Ok(0);
+        return Ok(0.into());
     }
 
-    let depth = {
+    let (depth, queue_id) = {
         let mut queue = entry
             .queued_prompts
             .lock()
@@ -10517,19 +10533,23 @@ fn enqueue_locked(
             }
             require_mcp_input_profile(&entry, &definition_id)?;
         }
+        let queue_id = NEXT_QUEUED_PROMPT_ID
+            .fetch_add(1, Ordering::Relaxed)
+            .to_string();
         queue.push_back(QueuedPrompt {
-            id: NEXT_QUEUED_PROMPT_ID
-                .fetch_add(1, Ordering::Relaxed)
-                .to_string(),
+            id: queue_id.clone(),
             delivery_error: None,
             bytes,
             mcp_grant_epoch,
         });
-        queue.len()
+        (queue.len(), queue_id)
     };
     store_queue_depth(registry, session_id, depth);
     sink.queue(session_id, depth);
-    Ok(depth)
+    Ok(EnqueueReceipt {
+        depth,
+        queue_id: Some(queue_id),
+    })
 }
 
 pub fn queued_prompt_views(
@@ -10958,6 +10978,7 @@ fn mcp_prompt_inner(
             Some(grant_epoch),
             &mut input,
         )
+        .map(|receipt| receipt.depth)
     }
 }
 
@@ -16318,7 +16339,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 id,
                 &encode(b"after native mode\r")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             1
         );
         entry
@@ -16353,7 +16375,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 id,
                 &encode(b"automatic release\r")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             1
         );
         entry
@@ -17607,14 +17630,14 @@ notify = ["notify.exe", "turn-ended"]"#,
         );
         let first = encode(b"\x1b[200~first\nattachment.png\x1b[201~\r");
         let second = encode(b"second\r");
-        enqueue(
+        let first_receipt = enqueue(
             fixture.sink.as_ref(),
             &fixture.registry,
             &fixture.id,
             &first,
         )
         .unwrap();
-        enqueue(
+        let second_receipt = enqueue(
             fixture.sink.as_ref(),
             &fixture.registry,
             &fixture.id,
@@ -17622,6 +17645,15 @@ notify = ["notify.exe", "turn-ended"]"#,
         )
         .unwrap();
         let original = queued_prompt_views(&fixture.registry, &fixture.id).unwrap();
+        assert_eq!(
+            first_receipt.queue_id.as_deref(),
+            Some(original[0].id.as_str())
+        );
+        assert_eq!(
+            second_receipt.queue_id.as_deref(),
+            Some(original[1].id.as_str())
+        );
+        assert_ne!(first_receipt.queue_id, second_receipt.queue_id);
         assert_eq!(original[0].text, "first\nattachment.png");
         assert!(original[0].editable);
         let replacement = encode(b"\x1b[200~edited\nattachment.png\x1b[201~\r");
@@ -18953,7 +18985,7 @@ notify = ["notify.exe", "turn-ended"]"#,
 
         // Queueing it would leave it waiting for an integration event that
         // nothing is running to produce.
-        let depth = enqueue(
+        let receipt = enqueue(
             sink.as_ref(),
             &registry,
             &session.session_id,
@@ -18961,7 +18993,8 @@ notify = ["notify.exe", "turn-ended"]"#,
         )
         .unwrap();
 
-        assert_eq!(depth, 0);
+        assert_eq!(receipt.depth, 0);
+        assert_eq!(receipt.queue_id, None);
         assert!(received_within(
             &collector,
             &session.session_id,
@@ -18991,7 +19024,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 &session.session_id,
                 &encode(b"queued-first\n")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             1
         );
         assert_eq!(
@@ -19001,7 +19035,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 &session.session_id,
                 &encode(b"queued-second\n")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             2
         );
         assert_eq!(
@@ -19216,7 +19251,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 &follower.session_id,
                 &encode(b"chained-prompt\n")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             1
         );
         assert!(!received_within(
@@ -19347,7 +19383,8 @@ notify = ["notify.exe", "turn-ended"]"#,
                 &waiting.session_id,
                 &encode(b"limited-prompt\n")
             )
-            .unwrap(),
+            .unwrap()
+            .depth,
             1
         );
         assert!(!received_within(

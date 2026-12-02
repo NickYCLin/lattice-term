@@ -1462,15 +1462,25 @@ async fn agent_enqueue(
     data: String,
     registry: State<'_, Arc<AgentRegistry>>,
     daemon: State<'_, AppDaemon>,
-) -> Result<usize, String> {
+) -> Result<crate::agent::EnqueueReceipt, String> {
     if crate::agent_daemon::owns(&session_id) {
         let value = daemon
             .request(
                 false,
-                crate::agent_daemon::Request::Enqueue { session_id, data },
+                crate::agent_daemon::Request::Enqueue {
+                    session_id,
+                    data,
+                    receipt: true,
+                },
             )
             .await?;
-        serde_json::from_value(value).map_err(|error| error.to_string())
+        if value.is_number() {
+            serde_json::from_value::<usize>(value)
+                .map(Into::into)
+                .map_err(|error| error.to_string())
+        } else {
+            serde_json::from_value(value).map_err(|error| error.to_string())
+        }
     } else {
         let result = crate::agent::enqueue(
             &crate::agent::EventSink(app.clone()),
@@ -1479,7 +1489,7 @@ async fn agent_enqueue(
             &data,
         );
         if !cfg!(windows)
-            && result.as_ref().is_ok_and(|count| *count == 0)
+            && result.as_ref().is_ok_and(|receipt| receipt.depth == 0)
             && crate::chat_tools::computer::enabled(&session_id).await
             && minimize_for_computer(&app).is_err()
         {

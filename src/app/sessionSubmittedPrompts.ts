@@ -4,6 +4,7 @@ import { maskNativeText } from "./nativeRecords";
 export interface SessionSubmittedPrompt {
   id: number;
   text: string;
+  queueId: string | null;
   occurrence: number;
   seenRecords: ReadonlySet<string>;
   dismissed?: boolean;
@@ -65,10 +66,10 @@ function update(sessionId: string, prompts: SessionSubmittedPrompt[]) {
   for (const listener of listeners) listener();
 }
 
-export function recordSessionSubmission(sessionId: string, text: string, messages: SessionConversationMessage[]) {
+export function recordSessionSubmission(sessionId: string, text: string, messages: SessionConversationMessage[], queueId: string | null = null) {
   snapshots.set(sessionId, messages);
   const pending = sessionSubmittedPrompts(sessionId);
-  update(sessionId, [...pending, { id: ++nextId, text, ...submissionBaseline(text, messages, pending) }]);
+  update(sessionId, [...pending, { id: ++nextId, text, queueId, ...submissionBaseline(text, messages, pending) }]);
 }
 
 export function reconcileSessionSubmissions(sessionId: string, messages: SessionConversationMessage[]) {
@@ -93,22 +94,29 @@ export function reconcileSessionSubmissions(sessionId: string, messages: Session
   if (remaining.length !== pending.length) update(sessionId, remaining);
 }
 
-export function replaceSessionSubmission(sessionId: string, previous: string, text: string | null) {
+export function replaceSessionSubmission(sessionId: string, queueId: string, text: string | null) {
   const pending = sessionSubmittedPrompts(sessionId);
-  const index = pending.findIndex(prompt => normalize(prompt.text) === normalize(previous));
+  const index = pending.findIndex(prompt => prompt.queueId === queueId);
   if (index < 0) return;
-  const next = [...pending];
+  const target = pending[index];
+  const previous = transcriptText(target.text);
+  const next = pending.map((prompt, position) => position > index && transcriptText(prompt.text) === previous
+    && (text === null || transcriptText(text) !== previous)
+    ? { ...prompt, occurrence: prompt.occurrence - 1 } : prompt);
   if (text === null) next.splice(index, 1);
-  else if (transcriptText(previous) === transcriptText(text)) next[index] = { ...next[index], text };
-  else next[index] = { ...next[index], text, ...submissionBaseline(text, snapshots.get(sessionId) ?? [],
-    pending.filter((_, position) => position !== index)) };
+  else if (previous === transcriptText(text)) next[index] = { ...target, text };
+  else {
+    const baseline = submissionBaseline(text, snapshots.get(sessionId) ?? [], pending.slice(0, index));
+    next[index] = { ...target, text, ...baseline };
+    for (let position = index + 1; position < next.length; position += 1) {
+      const prompt = next[position];
+      if (transcriptText(prompt.text) === transcriptText(text)) next[position] = { ...prompt, occurrence: prompt.occurrence + 1 };
+    }
+  }
   update(sessionId, next);
 }
 
-export function sessionSubmissionsNotQueued(submitted: SessionSubmittedPrompt[], queued: readonly { text: string }[]) {
-  return submitted.filter((prompt, index) => {
-    const remaining = submitted.slice(index).filter(candidate => normalize(candidate.text) === normalize(prompt.text)).length;
-    const queuedCount = queued.filter(candidate => normalize(candidate.text) === normalize(prompt.text)).length;
-    return !prompt.dismissed && remaining > queuedCount;
-  });
+export function sessionSubmissionsNotQueued(submitted: SessionSubmittedPrompt[], queued: readonly { id: string }[]) {
+  const queuedIds = new Set(queued.map(prompt => prompt.id));
+  return submitted.filter(prompt => !prompt.dismissed && (prompt.queueId === null || !queuedIds.has(prompt.queueId)));
 }

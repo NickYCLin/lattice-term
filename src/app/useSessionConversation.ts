@@ -226,9 +226,9 @@ export function useSessionConversation(sessionId: string, agents: AgentApi, read
     setSendError(null);
     setQueued(null);
     try {
-      const count = await agents.enqueue(sessionId, text);
-      recordSessionSubmission(sessionId, text, messages);
-      if (selectedSession.current === sessionId) setQueued(count);
+      const { depth, queueId } = await agents.enqueue(sessionId, text);
+      if (depth === 0 || queueId !== null) recordSessionSubmission(sessionId, text, messages, queueId);
+      if (selectedSession.current === sessionId) setQueued(depth);
       return true;
     } catch (reason) {
       if (selectedSession.current === sessionId) setSendError(reason instanceof Error ? reason.message : String(reason));

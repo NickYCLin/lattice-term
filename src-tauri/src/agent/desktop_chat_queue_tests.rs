@@ -58,7 +58,7 @@ fn desktop_chat_first_prompt_does_not_wait_for_a_turn_that_never_started() {
             )
             .unwrap();
             assert_eq!(
-                depth, 0,
+                depth.depth, 0,
                 "first prompt must reach the empty live composer, resumed={resumed}"
             );
             assert_eq!(
@@ -223,11 +223,11 @@ fn desktop_chat_subsequent_queue_still_requires_official_completion() {
     let f = ChatFixture::with_resume(true);
     f.unreported_prompt();
     assert_eq!(
-        enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"first\r")).unwrap(),
+        enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"first\r")).unwrap().depth,
         0
     );
     assert_eq!(
-        enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"second\r")).unwrap(),
+        enqueue(f.sink.as_ref(), &f.registry, &f.id, &encode(b"second\r")).unwrap().depth,
         1
     );
     f.unreported_prompt();

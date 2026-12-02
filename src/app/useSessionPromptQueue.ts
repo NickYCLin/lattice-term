@@ -51,7 +51,7 @@ export function useSessionPromptQueue(sessionId: string, agents: AgentApi, enabl
     setEditing(true);
     try {
       const changed = await editQueuedPrompt(sessionId, prompt, text);
-      if (changed) replaceSessionSubmission(sessionId, prompt.text, text);
+      if (changed) replaceSessionSubmission(sessionId, prompt.id, text);
       if (active.current === sessionId && revision === generation.current) {
         await refresh();
         if (!changed && active.current === sessionId && revision === generation.current) setError("queue-message-changed");

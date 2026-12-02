@@ -693,6 +693,11 @@ export interface AgentQueuedPrompt {
   deliveryError?: string | null;
 }
 
+export interface AgentEnqueueReceipt {
+  depth: number;
+  queueId: string | null;
+}
+
 export function moveAgentLaunchPlan(
   plans: AgentLaunchPlan[],
   id: string,
@@ -752,9 +757,10 @@ export interface AgentApi {
   ) => Promise<AgentBroadcastOutcome[]>;
   /**
    * Lines a prompt up behind whatever the agent is already doing. Resolves
-   * with how many prompts are waiting; zero means it was free and took it.
+   * with the queue depth and, when available, the queued entry's ID.
+   * Zero depth means the agent was free and took the prompt immediately.
    */
-  enqueue: (sessionId: string, prompt: string) => Promise<number>;
+  enqueue: (sessionId: string, prompt: string) => Promise<AgentEnqueueReceipt>;
   readQueue: (sessionId: string) => Promise<AgentQueuedPrompt[]>;
   editQueuedPrompt: (sessionId: string, prompt: AgentQueuedPrompt, text: string | null) => Promise<boolean>;
   /** Drops everything still waiting, resolving with how many went. */
@@ -1614,7 +1620,7 @@ export function useAgentSessions(): AgentApi {
     const payload = buildAgentQueuedPayload(prompt);
     if (!payload) throw new Error("A queued prompt is required.");
     const { invoke } = await core();
-    return invoke<number>("agent_enqueue", {
+    return invoke<AgentEnqueueReceipt>("agent_enqueue", {
       sessionId,
       data: encodeAgentPayload(new TextEncoder().encode(payload)),
     });

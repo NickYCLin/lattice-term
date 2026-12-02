@@ -94,7 +94,7 @@ impl QueueFixture {
                 &self.id,
                 &encode(b"queued-next\r")
             )
-            .unwrap(),
+            .unwrap().depth,
             1
         );
     }
@@ -195,7 +195,7 @@ fn watchdog_dispatches_desktop_queue_only_after_a_fresh_codex_receipt_and_empty_
                     &fixture.id,
                     &encode(b"wait-for-next-turn\r"),
                 )
-                .unwrap(),
+                .unwrap().depth,
                 2,
             );
             fixture.registry.update_state(
