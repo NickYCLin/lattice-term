@@ -11,6 +11,45 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("./notificationSounds", () => ({ playCompletionSound: async () => "disabled" }));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("waits for an in-flight archive before dispatching chat input", async () => {
+  const container = installFakeDom();
+  vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("removeEventListener", () => {});
+  let failArchive!: (reason: Error) => void;
+  invoke.mockImplementation(async command => {
+    if (command === "agent_chat_delete_native_conversation") return new Promise<void>((_, reject) => { failArchive = reject; });
+    if (command === "agent_chat_local_history_snapshot") return { messages: [], truncated: false, archived: false };
+    if (command === "agent_chat_supported") return ["codex"];
+  });
+  let chat!: AgentChatApi;
+  function Probe() { chat = useAgentChat(); return null; }
+  const root = createRoot(container as unknown as Element);
+  const history = { entries: [], profileKey: "[]" } as unknown as NativeHistory;
+  try {
+    await act(async () => root.render(<NativeHistoryContext.Provider value={history}><Probe /></NativeHistoryContext.Provider>));
+    let id = "";
+    await act(async () => {
+      id = chat.importNativeConversation({ definitionId: "codex", nativeSessionId: "archive-race",
+        workingDirectory: "/fixture", title: "Archive race", accountProfileId: null, messages: [] }).id;
+    });
+    await act(async () => {
+      await chat.stop(id);
+      chat.enqueue(id, "queued before archive", []);
+    });
+    let pendingArchive!: Promise<void>;
+    await act(async () => { pendingArchive = chat.removeThread(id); });
+    await act(async () => { chat.resumeQueue(id); });
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(0);
+    expect(chat.getThread(id)?.pendingInputs?.map(input => input.prompt)).toEqual(["queued before archive"]);
+    await expect(chat.send(id, "manual send")).rejects.toThrow(/removing/i);
+    await expect(chat.nativeFork(id, "fork")).rejects.toThrow(/removing/i);
+    await expect(chat.continueInSession(id)).rejects.toThrow(/removing/i);
+    await act(async () => { failArchive(new Error("Could not archive")); await pendingArchive; });
+    expect(chat.removal?.error).toBe("Could not archive");
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("keeps failed archives retryable when another archive succeeds", async () => {
   const container = installFakeDom();
   vi.stubGlobal("addEventListener", () => {});

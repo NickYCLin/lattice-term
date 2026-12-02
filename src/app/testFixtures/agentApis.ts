@@ -165,6 +165,7 @@ export function fakeChatApi(overrides: Partial<AgentChatApi> = {}): AgentChatApi
   const nativeRead = overrides.nativeRead === undefined ? null : overrides.nativeRead;
   return {
     removal: null,
+    pendingRemovals: new Set(),
     dismissRemovalError: vi.fn(),
     archivedReceipt: null,
     undoArchive: vi.fn().mockResolvedValue(undefined),

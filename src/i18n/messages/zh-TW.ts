@@ -3191,6 +3191,7 @@ export const zhTW = {
   "chat.approval.sessionAllowed": "已允許本工作階段",
   "chat.approval.sessionHint": "只套用 CLI 本次核准的範圍；目前視窗可沿用相同指令核准，切換對話設定或重新載入後清除，不寫入永久設定。",
   "chat.nativeOperation.running": "正在處理原生對話…",
+  "chat.removal.running": "正在封存或移除對話…",
   "chat.assist.noLocalTools": "此來源沒有本機檔案工具，請使用「＋」附加檔案。",
   "chat.assist.noCommands": "沒有符合的指令；按 Esc 可保留為一般訊息。",
   "chat.message.edit": "修改訊息",

@@ -859,8 +859,9 @@ export function ThreadPane({
   const running = thread.runningTurnId !== null;
   const pendingInputs = thread.pendingInputs ?? [];
   const nativeRead = chat.nativeRead?.threadId === thread.id ? chat.nativeRead : null;
+  const removing = chat.pendingRemovals.has(thread.id);
   const awaitingHistory = Boolean(thread.nativeHistorySource && !chat.historyReady) || Boolean(thread.continuedInSession) || Boolean(handoffPending);
-  const settingsLocked = repositoryBusy || Boolean(thread.pendingOperation) || running || pendingInputs.length > 0 || awaitingHistory || pastingImage || steering;
+  const settingsLocked = removing || repositoryBusy || Boolean(thread.pendingOperation) || running || pendingInputs.length > 0 || awaitingHistory || pastingImage || steering;
   const directProxy = thread.provider === "cliproxyapi" && !thread.nativeSessionId;
   const cliInstalled = directProxy || installed.includes(thread.definitionId);
   const availableProfiles = profilesFor(accountProfiles, thread.definitionId);
@@ -880,7 +881,7 @@ export function ThreadPane({
   const activeProfileMissing = !directProxy && thread.accountProfileId !== null && activeProfile === null;
   const activeProfileSignedOut = !directProxy && selectedOption?.disabled === true;
   const canSend =
-    !thread.pendingOperation && !awaitingHistory &&
+    !removing && !thread.pendingOperation && !awaitingHistory &&
     !steering &&
     !pastingImage &&
     !activeProfileMissing &&
@@ -1262,6 +1263,7 @@ export function ThreadPane({
           </Callout>
         )}
         {thread.pendingOperation && <p role="status">{t("chat.nativeOperation.running")}</p>}
+        {removing && <p role="status">{t("chat.removal.running")}</p>}
         {thread.planMode && <span className="chat-chip">{t("chat.plan.mode")}</span>}
         {running && thread.activeOperation && <p role="status">{t(thread.activeOperation === "compact" ? "chat.compact.running" : "chat.review.running")}</p>}
         {(notice || sendFailure) && <Callout tone="danger">{notice || sendFailure?.message}{!notice && sendFailure?.historyBlocked && <>

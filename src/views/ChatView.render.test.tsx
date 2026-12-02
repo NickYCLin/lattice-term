@@ -194,6 +194,16 @@ describe("ChatView", () => {
     expect(composer).toContain('aria-label="權限：唯讀"');
   });
 
+  it("shows removal progress and locks settings only for the affected conversation", () => {
+    const thread = fakeThread({ nativeSessionId: "archive-in-flight" });
+    const removing = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id, pendingRemovals: new Set([thread.id]) }));
+    const unrelated = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id, pendingRemovals: new Set(["other"]) }));
+    expect(removing).toContain("正在封存或移除對話…");
+    expect(removing).toMatch(/class="session-composer__model" disabled=""/);
+    expect(unrelated).not.toContain("正在封存或移除對話…");
+    expect(unrelated).not.toMatch(/class="session-composer__model" disabled=""/);
+  });
+
   it("locks the composer model while a turn is running", () => {
     const thread = fakeThread({ runningTurnId: "turn-1", model: "gpt-5.6-sol" });
     const markup = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id }));

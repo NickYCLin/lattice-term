@@ -128,6 +128,7 @@ export interface ChatThreadCreation extends ChatThreadSettings {
 
 export interface AgentChatApi {
   removal: { id: string; pending: boolean; error: string | null } | null;
+  pendingRemovals: ReadonlySet<string>;
   dismissRemovalError: () => void;
   archivedReceipt: { title: string; pending: boolean; error: string | null } | null;
   undoArchive: () => Promise<void>;
@@ -270,6 +271,7 @@ export function useAgentChat(
   completionNotification = false,
 ): AgentChatApi {
   const removals = useRef(new Set<string>());
+  const [pendingRemovals, setPendingRemovals] = useState<ReadonlySet<string>>(new Set());
   const [removalErrors, setRemovalErrors] = useState<NonNullable<AgentChatApi["removal"]>[]>([]);
   const removal = removalErrors[0] ?? null;
   const dismissRemovalError = useCallback(() => {
@@ -648,11 +650,12 @@ export function useAgentChat(
   const remove = useCallback(async (id: string, profileConfigPath?: string | null) => {
     if (removals.current.has(id)) return;
     const threadToDelete = threadsRef.current.find(thread => thread.id === id);
-    if (threadToDelete?.pendingOperation) {
+    if (threadToDelete?.pendingOperation || handingOffThreads.current.has(id)) {
       reportRemovalFailure(id, "Wait for the native operation to finish before deleting this conversation.");
       return;
     }
     removals.current.add(id);
+    setPendingRemovals(new Set(removals.current));
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.map(entry => entry.id === id ? { ...entry, pending: true } : entry)
       : current);
@@ -674,6 +677,7 @@ export function useAgentChat(
           }
       } catch (reason) {
         removals.current.delete(id);
+        setPendingRemovals(new Set(removals.current));
         reportRemovalFailure(id, reason instanceof Error ? reason.message : String(reason));
         return;
       }
@@ -700,6 +704,7 @@ export function useAgentChat(
       return remaining[0]?.id ?? null;
     });
     removals.current.delete(id);
+    setPendingRemovals(new Set(removals.current));
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.filter(entry => entry.id !== id)
       : current);
@@ -747,6 +752,7 @@ export function useAgentChat(
   }, [changeThreads]);
 
   const continueInSession = useCallback(async (id: string, launch?: () => Promise<void>) => {
+    if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before opening it in a terminal.");
     const thread = threadsRef.current.find(entry => entry.id === id);
     if (!thread) return;
     if (handingOffThreads.current.has(id) || thread.continuedInSession) throw new Error("This conversation is already held by a terminal session.");
@@ -783,6 +789,7 @@ export function useAgentChat(
   }, [changeThreads]);
 
   const nativeFork = useCallback(async (id: string, suffix: string, throughItemId?: string, beforeTurn = false, sessionSourceId?: string) => {
+    if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before forking.");
     const source = threadsRef.current.find(thread => thread.id === id);
     if (!source || !["codex", "claude"].includes(source.definitionId) || !source.nativeSessionId) throw new Error("This conversation has no supported native fork source.");
     if (source.runningTurnId || source.pendingInputs?.length || source.pendingOperation || source.continuedInSession && !sessionSourceId || handingOffThreads.current.has(id)) throw new Error("Wait for this conversation to become idle before forking.");
@@ -796,7 +803,7 @@ export function useAgentChat(
         definitionId: source.definitionId, workingDirectory: source.workingDirectory, profileConfigPath: profile?.configDirectory ?? null });
       if (!["ask", "readOnly", "workspaceWrite", "full"].includes(forkPermission)) throw new Error("來源權限尚未確認，沒有建立分支。");
       const latest = threadsRef.current.find(thread => thread.id === id);
-      if (!latest || runtimeIdentity(latest) !== sourceIdentity || latest.runningTurnId || latest.pendingInputs?.length) throw new Error("The source changed before its native fork could begin.");
+      if (!latest || removals.current.has(id) || latest.pendingOperation || runtimeIdentity(latest) !== sourceIdentity || latest.runningTurnId || latest.pendingInputs?.length) throw new Error("The source changed before its native fork could begin.");
     }
     const through = throughItemId ? source.items.find(item => item.id === throughItemId) : source.items[source.items.length - 1];
     if (!through) throw new Error("There is no completed message to fork.");
@@ -854,6 +861,7 @@ export function useAgentChat(
     mentions: readonly ChatMention[] = [],
     nativeAction?: NativeChatAction,
   ) => {
+    if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before sending.");
     if (threadsRef.current.find(thread => thread.id === id)?.nativeHistoryArchived) throw new Error("This conversation is archived in the original app. Unarchive it there before resuming.");
 
     const thread = threadsRef.current.find((entry) => entry.id === id);
@@ -940,6 +948,7 @@ export function useAgentChat(
   }, []);
 
   const steer = useCallback(async (id: string, prompt: string, attachments: readonly ChatAttachment[], expectedTurnId?: string, mentions: readonly ChatMention[] = []) => {
+    if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before sending.");
     const thread = threadsRef.current.find(entry => entry.id === id);
     if (thread?.definitionId !== "codex" || !thread.runningTurnId) throw new Error("No Codex turn is running in this chat.");
     if (expectedTurnId !== undefined && thread.runningTurnId !== expectedTurnId) throw new Error("The active turn changed. Refresh before sending instructions.");
@@ -1048,6 +1057,7 @@ export function useAgentChat(
   }, []);
 
   const enqueue = useCallback((id: string, prompt: string, attachments: readonly ChatAttachment[], profileConfigPath: string | null = null, mentions: readonly ChatMention[] = []) => {
+    if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before sending.");
     const thread = threadsRef.current.find(entry => entry.id === id);
     if (!thread) throw new Error("This chat no longer exists.");
     const next = enqueueChatInput(thread, { id: crypto.randomUUID(), prompt,
@@ -1091,12 +1101,12 @@ export function useAgentChat(
   useEffect(() => {
     for (const thread of threadsRef.current) {
       const next = thread.pendingInputs?.[0];
-      if (thread.runningTurnId || thread.queuePaused || thread.continuedInSession || handingOffThreads.current.has(thread.id) || !next) continue;
+      if (thread.runningTurnId || thread.queuePaused || thread.continuedInSession || handingOffThreads.current.has(thread.id) || removals.current.has(thread.id) || !next) continue;
       // Reserve this entry synchronously. Duplicate completion events and
       // React effect replays must not start the same queued turn twice.
       void send(thread.id, next.prompt, next.attachments, next.profileConfigPath, next.id, next.mentions ?? []);
     }
-  }, [threads, send, changeThreads, pendingHandoffs]);
+  }, [threads, send, pendingHandoffs, pendingRemovals]);
 
   const delegate = useCallback(
     (parentId: string, definitionId: ChatDefinitionId, prompt: string, withContext: boolean, attachments: readonly ChatAttachment[] = []) => {
@@ -1267,6 +1277,7 @@ export function useAgentChat(
   return useMemo(
     () => ({
       removal,
+      pendingRemovals,
       dismissRemovalError,
       archivedReceipt,
       undoArchive,
@@ -1315,6 +1326,7 @@ export function useAgentChat(
     [
       threads,
       removal,
+      pendingRemovals,
       dismissRemovalError,
       archivedReceipt,
       undoArchive,

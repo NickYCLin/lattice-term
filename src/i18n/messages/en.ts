@@ -3278,6 +3278,7 @@ export const en: Messages = {
   "chat.approval.sessionAllowed": "Allowed for this CLI session",
   "chat.approval.sessionHint": "Uses the scope approved by the CLI. This window can reuse identical command approvals; changing conversation settings or reloading clears them. No permanent policy is written.",
   "chat.nativeOperation.running": "Updating the native conversation…",
+  "chat.removal.running": "Removing the conversation…",
   "chat.assist.noLocalTools": "This source has no local file tools. Use + to attach a file.",
   "chat.assist.noCommands": "No matching command. Press Esc to keep this as an ordinary message.",
   "chat.message.edit": "Edit message",
