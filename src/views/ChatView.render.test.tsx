@@ -49,6 +49,16 @@ function render(
 }
 
 describe("ChatView", () => {
+  it("removes a completed goal from the top bar while retaining its timeline entry", () => {
+    const goal = { objective: "Verify the chat panel", tokensUsed: 5, tokenBudget: null, timeUsedSeconds: 1 };
+    const active = fakeThread({ items: [{ type: "goal", id: "turn-1:goal", goal: { ...goal, status: "active" } }] });
+    expect(render(fakeChatApi({ threads: [active], activeThreadId: active.id }))).toContain("chat-goal is-active is-compact");
+    const complete = fakeThread({ items: [...active.items, { type: "goal", id: "turn-2:goal", goal: { ...goal, status: "complete" } }] });
+    const html = render(fakeChatApi({ threads: [complete], activeThreadId: complete.id }));
+    expect(html).not.toMatch(/chat-goal[^"]*is-compact/);
+    expect(html).toContain('class="chat-goal is-complete"');
+  });
+
   it("shows the first existing schedule on entry and reserves the empty state for an empty list", () => {
     const automation = createAutomation(emptyAutomationDraft({ name: "每日合成巡檢", instructions: "檢查合成資料", workingDirectory: "/synthetic" }), "fixture");
     const html = renderToStaticMarkup(<I18nProvider locale="zh-TW"><ChatView mode="automations"

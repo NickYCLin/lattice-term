@@ -17,7 +17,7 @@ export function PlanProgress({ steps, explanation, compact = false }: {
 }
 export function GoalProgress({ goal, compact = false }: { goal: GoalState | null; compact?: boolean }) {
   const { t } = useI18n();
-  if (!goal) return null;
+  if (!goal || (compact && goal.status === "complete")) return null;
   return <details open={compact ? undefined : true} className={`chat-goal is-${goal.status}${compact ? " is-compact" : ""}`} aria-label={t("chat.goal.title")}>
     <summary><strong>{t("chat.goal.title")}</strong><span>{t(`chat.goal.${goal.status}`)}</span><span className="chat-goal__objective">{goal.objective}</span></summary>
     {goal.tokenBudget !== null && <div>{t("chat.goal.budget", { used: goal.tokensUsed.toLocaleString(), budget: goal.tokenBudget.toLocaleString() })}
