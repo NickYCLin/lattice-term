@@ -605,6 +605,54 @@ it("replaces a pinned session side pane with the new thread side pane", async ()
   } finally { await act(async () => root.unmount()); }
 });
 
+it("keeps drafts with their conversations when a side chat moves to the main pane or closes", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const agents = fakeAgentApi({ catalog: [fakeDefinition()] });
+  const automations = fakeAutomationsApi();
+  const main = fakeThread({ id: "draft-side-main", title: "Main draft conversation" });
+  const side = fakeThread({ id: "draft-side-first", title: "Pinned draft conversation" });
+  const newSide = fakeThread({ id: "draft-side-new", title: "New side conversation" });
+  const chat = fakeChatApi({ threads: [main], activeThreadId: main.id });
+  const render = () => root.render(<I18nProvider locale="en"><ChatView agents={agents}
+    chat={{ ...chat, getThread: id => chat.threads.find(thread => thread.id === id) }}
+    automations={automations} onOpenSession={() => {}} /></I18nProvider>);
+  vi.mocked(chat.setActiveThreadId).mockImplementation(id => {
+    chat.activeThreadId = id;
+    render();
+  });
+  vi.mocked(chat.createThread).mockImplementation(() => {
+    const thread = chat.threads.includes(side) ? newSide : side;
+    chat.threads = [...chat.threads, thread];
+    render();
+    return thread;
+  });
+  const button = (label: string) => allNodes(container).find(node => node.tagName === "BUTTON" && node.textContent === label)!;
+  const sidePane = () => allNodes(container).find(node => node.tagName === "ASIDE" && node.attributes.class === "chat-side-pane")!;
+  const selectConversation = (id: string) => onClick(allNodes(container).find(node => node.attributes["data-node-id"] === `thread:${id}`)!)();
+  try {
+    await act(async () => render());
+    await act(async () => inputProps(container).onChange({ target: { value: "Main draft" } }));
+    await act(async () => onClick(button("Side chat"))());
+    await act(async () => inputProps(sidePane()).onChange({ target: { value: "Side draft" } }));
+
+    await act(async () => selectConversation(side.id));
+    expect(allNodes(container).filter(node => node.tagName === "TEXTAREA")).toHaveLength(1);
+    expect(inputProps(container).value).toBe("Side draft");
+
+    await act(async () => selectConversation(main.id));
+    expect(inputProps(container).value).toBe("Main draft");
+    expect(inputProps(sidePane()).value).toBe("Side draft");
+
+    await act(async () => onClick(button("Close side chat"))());
+    expect(sidePane()).toBeUndefined();
+    await act(async () => onClick(button("Side chat"))());
+    expect(inputProps(sidePane()).value).toBe("");
+    await act(async () => selectConversation(side.id));
+    expect(inputProps(container).value).toBe("Side draft");
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("shows one history retry after a send is blocked and clears it after recovery without losing the draft", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
