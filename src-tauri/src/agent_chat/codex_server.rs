@@ -2574,8 +2574,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn active_goal_adopts_a_native_followup_without_finishing_the_desktop_turn() {
+    #[tokio::test]
+    async fn active_goal_adopts_a_native_followup_without_finishing_the_desktop_turn() {
         let server = server_with(steer_ready_state());
         let local_id = server.state().active.as_ref().unwrap().turn_id.clone();
         let first = server
@@ -2634,8 +2634,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn active_goal_without_a_followup_releases_the_writer_once() {
+    #[tokio::test]
+    async fn active_goal_without_a_followup_releases_the_writer_once() {
         let server = server_with(steer_ready_state());
         feed(
             &server,
@@ -2655,8 +2655,8 @@ mod tests {
         assert!(take_goal_finish(&server, deadline).is_none());
     }
 
-    #[test]
-    fn resumed_turn_reads_its_goal_without_overriding_a_live_update() {
+    #[tokio::test]
+    async fn resumed_turn_reads_its_goal_without_overriding_a_live_update() {
         for live_update in [false, true] {
             let server = server_with(steer_ready_state());
             let started = feed(
