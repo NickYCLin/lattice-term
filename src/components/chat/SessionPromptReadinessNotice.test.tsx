@@ -39,6 +39,17 @@ it("hides the notice once readiness is restored", () => {
 it("offers the terminal when native input still needs review", () => {
   const html = render({ ready: false, blockers: ["terminal_input_not_empty"], basis: "unconfirmed", unconfirmedMs: null });
   expect(html).toContain("終端輸入欄不是空的");
-  expect(html.match(/<button/g)).toHaveLength(2);
+  expect(html.match(/<button/g)).toHaveLength(3);
   expect(html).not.toContain("terminal_input_not_empty");
+});
+
+it("translates the terminal prompt blocker without repeating it as an error", () => {
+  const html = renderToStaticMarkup(<I18nProvider locale="zh-TW">
+    <SessionPromptReadinessNotice readiness={{
+      ready: false, blockers: ["terminal_prompt_unconfirmed"], basis: "unconfirmed", unconfirmedMs: null,
+    }} error="terminal_prompt_unconfirmed" onReconcile={() => {}} />
+  </I18nProvider>);
+  expect(html).not.toContain("terminal_prompt_unconfirmed");
+  expect(html.match(/終端機尚未確認可以接收新訊息/g)).toHaveLength(1);
+  expect(html).toContain("關閉");
 });
