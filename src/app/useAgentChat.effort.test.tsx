@@ -18,8 +18,12 @@ it.each([{ effort: "high", expected: "high" }, { effort: "max", expected: "mediu
     const values = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) });
+    let finishCheckpoint!: (revision: string) => void;
     invoke.mockImplementation(async command => {
       if (command === "agent_chat_supported") return ["codex"];
+      if (command === "git_changes_checkpoint") {
+        return new Promise<string>(resolve => { finishCheckpoint = resolve; });
+      }
       if (command === "agent_chat_models") return [{ value: "account-model", isDefault: true,
         efforts: [{ value: "medium" }, { value: "high" }], defaultEffort: "medium" }];
     });
@@ -29,9 +33,13 @@ it.each([{ effort: "high", expected: "high" }, { effort: "max", expected: "mediu
     try {
       await act(async () => root.render(<Probe />));
       let id = "";
-      await act(async () => { id = chat.createThread({ definitionId: "codex", model: "account-model", permission: "ask", workingDirectory: "", effort }).id; });
-      await act(async () => chat.send(id, "Synthetic prompt", [], "/synthetic/account"));
+      await act(async () => { id = chat.createThread({ definitionId: "codex", model: "account-model", permission: "ask", workingDirectory: "/synthetic/work", effort }).id; });
+      let sending!: Promise<void>;
+      await act(async () => { sending = chat.send(id, "Synthetic prompt", [], "/synthetic/account"); });
+      expect(invoke).toHaveBeenCalledWith("git_changes_checkpoint", { workingDirectory: "/synthetic/work" });
       expect(invoke).toHaveBeenCalledWith("agent_chat_models", { definitionId: "codex", profileConfigPath: "/synthetic/account" });
+      expect(invoke.mock.calls.some(([command]) => command === "agent_chat_send")).toBe(false);
+      await act(async () => { finishCheckpoint("synthetic-revision"); await sending; });
       expect(invoke).toHaveBeenCalledWith("agent_chat_send", expect.objectContaining({ request: expect.objectContaining({ effort: expected, profileConfigPath: "/synthetic/account" }) }));
     } finally { await act(async () => root.unmount()); }
   });

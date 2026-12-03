@@ -939,23 +939,23 @@ export function useAgentChat(
       const { invoke } = await core();
       if (thread.provider === "cliproxyapi" && !proxy) throw new Error("The selected CLIProxyAPI endpoint no longer exists.");
       const directProxy = Boolean(proxy && !thread.nativeSessionId);
-      if (!directProxy && !nativeAction && thread.workingDirectory) {
-        const revision = await invoke<string>("git_changes_checkpoint", { workingDirectory: thread.workingDirectory }).catch(() => undefined);
-        changeThreads(current => current.map(entry => entry.id === id && entry.runningTurnId === turnId ? { ...entry, lastTurnCheckpoint: revision } : entry));
-      }
+      const checkpoint = !directProxy && !nativeAction && thread.workingDirectory
+        ? invoke<string>("git_changes_checkpoint", { workingDirectory: thread.workingDirectory })
+          .catch(() => undefined)
+          .then(revision => changeThreads(current => current.map(entry =>
+            entry.id === id && entry.runningTurnId === turnId ? { ...entry, lastTurnCheckpoint: revision } : entry)))
+        : undefined;
       // The composer discovers models per account. Validate its effort against
       // that same config root instead of the default account's cached catalog.
-      let turnModels: ChatModelList | undefined = modelsRef.current[thread.definitionId];
-      if (!thread.provider && thread.definitionId === "codex") {
-        try {
-          const models = await invoke<ChatModelChoice[]>("agent_chat_models", { definitionId: thread.definitionId, profileConfigPath });
-          if (Array.isArray(models)) turnModels = { state: "ready", models };
-          else turnModels = undefined;
-        } catch (reason) {
-          if (thread.effort) throw reason;
-          turnModels = undefined;
-        }
-      }
+      const catalog = !thread.provider && thread.definitionId === "codex"
+        ? invoke<ChatModelChoice[]>("agent_chat_models", { definitionId: thread.definitionId, profileConfigPath })
+          .then((models): ChatModelList | undefined => Array.isArray(models) ? { state: "ready", models } : undefined)
+          .catch(reason => {
+            if (thread.effort) throw reason;
+            return undefined;
+          })
+        : modelsRef.current[thread.definitionId];
+      const [, turnModels] = await Promise.all([checkpoint, catalog]);
       if (threadsRef.current.find(entry => entry.id === id)?.runningTurnId !== turnId) return;
       const context=thread.handoff&&!nativeAction&&!thread.handoff.transcript.startsWith("# 結構化交接摘要") ? await structureContext(thread.handoff.sourceDefinitionId,thread.handoff.transcript,handoffSourceItems(thread.items)) : null;
       if (threadsRef.current.find(entry => entry.id === id)?.runningTurnId !== turnId) return;
