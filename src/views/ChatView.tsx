@@ -1315,7 +1315,10 @@ export function ThreadPane({
       </header>
 
       {latestPlan?.type === "plan" && <PlanProgress compact steps={latestPlan.steps} explanation={latestPlan.explanation} />}
-      {latestGoal?.type === "goal" && <GoalProgress goal={latestGoal.goal} compact />}
+      {latestGoal?.type === "goal" && <GoalProgress goal={latestGoal.goal} compact activity={
+        !running ? "idle" : thread.items.some(item => item.type === "approval" && item.decision === "pending"
+          && item.id.startsWith(`${thread.runningTurnId}:`)) ? "attention" : "running"
+      } />}
       {statusOpen && <ChatStatus model={thread.model} directory={thread.workingDirectory} context={runtimeStatus?.contextUsage} rateLimits={runtimeStatus?.rateLimits}
         state={t(running ? "agents.state.working" : "agents.state.idle")} onClose={() => setStatusOpen(false)} />}
       <div className={`chat-workspace${toolsOpen ? " chat-workspace--tools" : ""}`}>

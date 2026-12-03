@@ -306,7 +306,8 @@ export function SessionConversationPane({ session, agents, displayName, conversa
       context={conversation.progress?.contextUsage} rateLimits={conversation.progress?.rateLimits}
       state={t(stateLabel[session.state] ?? "agents.state.idle")} onClose={() => setStatusOpen(false)} />}
     {conversation.progress?.plan && <PlanProgress steps={conversation.progress.plan} compact />}
-    {conversation.progress?.goal && <GoalProgress goal={conversation.progress.goal} compact />}
+    {live && conversation.progress?.goal && <GoalProgress goal={conversation.progress.goal} compact
+      activity={attention || conversation.approval ? "attention" : working || nativePending ? "running" : "idle"} />}
     {artifact && <ChatArtifact path={artifact} directory={session.workingDirectory} threadId={session.sessionId} onClose={() => setArtifact(null)} />}
     <div ref={messagesRef} className="chat-messages" onScroll={onScroll} onWheel={onWheel}>
       <div className="chat-messages__inner">

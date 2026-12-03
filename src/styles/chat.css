@@ -2812,6 +2812,7 @@ button.chat-diff__line.is-commentable:focus-visible {
 .chat-msg__actionGroup .chat-msg__branch { position: static; opacity: inherit; }
 .chat-msg:hover .chat-msg__actionGroup, .chat-msg__actionGroup:focus-within { opacity: 1; }
 .chat-goal > summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.chat-goal__activity { color: var(--text-muted); }
 .chat-goal__objective { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-goal[open] .chat-goal__objective { white-space: normal; }
 .chat-goal.is-compact { padding: 8px 16px; border-radius: 0; }

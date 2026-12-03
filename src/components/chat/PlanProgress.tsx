@@ -15,11 +15,21 @@ export function PlanProgress({ steps, explanation, compact = false }: {
     <ol>{steps.map((step, index) => <li key={index} className={`is-${step.status}`}><span aria-label={t(`chat.plan.${step.status}`)}>{step.status === "completed" ? "✓" : step.status === "inProgress" ? "→" : "○"}</span>{step.text}</li>)}</ol>
   </details>;
 }
-export function GoalProgress({ goal, compact = false }: { goal: GoalState | null; compact?: boolean }) {
+export function GoalProgress({ goal, compact = false, activity }: {
+  goal: GoalState | null;
+  compact?: boolean;
+  activity?: "running" | "idle" | "attention";
+}) {
   const { t } = useI18n();
   if (!goal || (compact && goal.status === "complete")) return null;
+  const showActivity = compact && goal.status === "active" && activity;
   return <details open={compact ? undefined : true} className={`chat-goal is-${goal.status}${compact ? " is-compact" : ""}`} aria-label={t("chat.goal.title")}>
-    <summary><strong>{t("chat.goal.title")}</strong><span>{t(`chat.goal.${goal.status}`)}</span><span className="chat-goal__objective">{goal.objective}</span></summary>
+    <summary>
+      <strong>{t("chat.goal.title")}</strong>
+      <span>{t(showActivity ? "chat.goal.unfinished" : `chat.goal.${goal.status}`)}</span>
+      {showActivity && <span className="chat-goal__activity" role="status">{t(`chat.goal.activity.${showActivity}`)}</span>}
+      <span className="chat-goal__objective">{goal.objective}</span>
+    </summary>
     {goal.tokenBudget !== null && <div>{t("chat.goal.budget", { used: goal.tokensUsed.toLocaleString(), budget: goal.tokenBudget.toLocaleString() })}
       {goal.tokenBudget > 0 && <progress max={goal.tokenBudget} value={Math.min(goal.tokensUsed, goal.tokenBudget)} aria-label={t("chat.goal.budgetLabel")} />}</div>}
   </details>;

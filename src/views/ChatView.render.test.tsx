@@ -52,7 +52,14 @@ describe("ChatView", () => {
   it("removes a completed goal from the top bar while retaining its timeline entry", () => {
     const goal = { objective: "Verify the chat panel", tokensUsed: 5, tokenBudget: null, timeUsedSeconds: 1 };
     const active = fakeThread({ items: [{ type: "goal", id: "turn-1:goal", goal: { ...goal, status: "active" } }] });
-    expect(render(fakeChatApi({ threads: [active], activeThreadId: active.id }))).toContain("chat-goal is-active is-compact");
+    const idleHtml = render(fakeChatApi({ threads: [active], activeThreadId: active.id }));
+    expect(idleHtml).toContain("chat-goal is-active is-compact");
+    expect(idleHtml).toContain("尚未完成");
+    expect(idleHtml).toContain("目前沒有執行中的回合");
+    const running = { ...active, runningTurnId: "turn-2" };
+    const runningHtml = render(fakeChatApi({ threads: [running], activeThreadId: running.id }));
+    expect(runningHtml).toContain("回合執行中");
+    expect(runningHtml).not.toContain("目前沒有執行中的回合");
     const complete = fakeThread({ items: [...active.items, { type: "goal", id: "turn-2:goal", goal: { ...goal, status: "complete" } }] });
     const html = render(fakeChatApi({ threads: [complete], activeThreadId: complete.id }));
     expect(html).not.toMatch(/chat-goal[^"]*is-compact/);
