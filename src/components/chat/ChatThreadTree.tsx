@@ -46,6 +46,7 @@ export function ChatThreadTree({
   onRenameThread,
   onRenameSession,
   onRenameNative,
+  onHideNative,
   onRemoveThread,
   onShelveThread,
   onToggleFolder,
@@ -66,6 +67,7 @@ export function ChatThreadTree({
   onRenameThread?: (thread: ChatThread) => void;
   onRenameSession?: (sessionId: string, name: string) => void;
   onRenameNative?: (conversation: LocalConversation) => void;
+  onHideNative?: (conversation: LocalConversation) => void;
   onRemoveThread: (thread: ChatThread) => void;
   /** Puts a thread away without deleting it. */
   onShelveThread?: (thread: ChatThread) => void;
@@ -329,9 +331,15 @@ export function ChatThreadTree({
           return <div key={row.nodeId} className={`chat-tree__row${dragging === row.nodeId ? " is-dragging" : ""}${dropClass(row.nodeId)}`} style={indent} data-node-id={row.nodeId}
             onPointerDown={(event) => onPointerDown(event, row.nodeId)}>
             {renderNativeConversation?.(row.conversation)}
-            {onRenameNative && <span className="chat-tree__actions"><button type="button" className="chat-tree__action"
+            {(onRenameNative || onHideNative) && <span className="chat-tree__actions">
+              {onRenameNative && <button type="button" className="chat-tree__action"
               aria-label={`${t("chat.rename")}：${row.conversation.title || t("chat.untitled")}`} title={t("chat.rename")}
-              onClick={event => { event.stopPropagation(); onRenameNative(row.conversation); }}><EditIcon /></button></span>}
+                onClick={event => { event.stopPropagation(); onRenameNative(row.conversation); }}><EditIcon /></button>}
+              {onHideNative && <button type="button" className="chat-tree__action"
+                aria-label={t("history.hideNamed", { title: row.conversation.title || t("chat.untitled") })}
+                title={t("history.hide")}
+                onClick={event => { event.stopPropagation(); onHideNative(row.conversation); }}><ArchiveFileIcon /></button>}
+            </span>}
           </div>;
         }
         if (row.kind === "session") {

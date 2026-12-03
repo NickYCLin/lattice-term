@@ -26,17 +26,18 @@ export function dismissNativeConversation(
   entry: { definitionId: string; profileId: string | null; nativeSessionId: string },
   storage: Pick<Storage, "getItem" | "setItem"> | undefined = globalThis.localStorage,
 ) {
-  if (!entry.nativeSessionId || !storage) return;
+  if (!entry.nativeSessionId || !storage) return false;
   const keys = [...loadDismissedNativeConversations(storage)];
   const key = nativeConversationKey(entry);
-  if (keys.includes(key)) return;
+  if (keys.includes(key)) return true;
   keys.push(key);
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(keys.slice(-MAX_DISMISSED_NATIVE)));
   } catch {
-    return;
+    return false;
   }
   globalThis.dispatchEvent?.(new Event(CHANGED));
+  return true;
 }
 
 export function useDismissedNativeConversations(): ReadonlySet<string> {

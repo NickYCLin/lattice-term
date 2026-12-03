@@ -33,6 +33,8 @@ import { useNativeConversationList } from "../components/chat/NativeConversation
 import { ConversationReadProgress } from "../components/chat/ConversationReadProgress";
 import { NativeHistoryGateError } from "../app/nativeHistoryGate";
 import { useNativeHistory } from "../app/useNativeConversations";
+import { dismissNativeConversation, restoreNativeConversation } from "../app/nativeConversationDismissals";
+import type { LocalConversation } from "../app/localConversationSessions";
 import { useFileDrop } from "../app/fileDrop";
 import { SessionConversationPane } from "../components/chat/SessionConversationPane";
 import { QueuedPromptEditor } from "../components/chat/QueuedPromptEditor";
@@ -191,6 +193,8 @@ export function ChatView({
 }) {
   const { t, tag } = useI18n();
   const [pendingDelete, setPendingDelete] = useState<ChatThread | null>(null);
+  const [hiddenNative, setHiddenNative] = useState<LocalConversation | null>(null);
+  const [nativeVisibilityError, setNativeVisibilityError] = useState(false);
   const [localSessionId, setLocalSessionId] = useState<string | null>(null);
   const selectedSessionId = onSelectWorkspaceSession ? workspaceSessionId : localSessionId;
   function setSelectedSessionId(id: string | null) {
@@ -556,6 +560,11 @@ export function ChatView({
                 if (session) void renameConversation(nameTargets.session(session), name);
               }}
               onRenameNative={entry => { void renameConversation(nameTargets.native(entry), entry.title); }}
+              onHideNative={entry => {
+                const hidden = dismissNativeConversation(entry);
+                setNativeVisibilityError(!hidden);
+                if (hidden) setHiddenNative(entry);
+              }}
               onMoveNode={moveSidebarNode}
               renderThread={(thread, active) => (
                 <div
@@ -588,6 +597,19 @@ export function ChatView({
               renderNativeConversation={nativeConversations.renderEntry}
             />
             {nativeConversations.footer}
+            {hiddenNative && <div className="chat-threads__hint">
+              <span role="status">{t("history.hidden", { title: hiddenNative.title || t("chat.untitled") })}</span>
+              <button type="button" className="button button--ghost button--sm" onClick={() => {
+                try {
+                  restoreNativeConversation(hiddenNative);
+                  setHiddenNative(null);
+                  setNativeVisibilityError(false);
+                } catch {
+                  setNativeVisibilityError(true);
+                }
+              }}>{t("history.undoHide")}</button>
+            </div>}
+            {nativeVisibilityError && <p className="chat-threads__hint" role="alert">{t("history.visibilityError")}</p>}
             {shelvedThreads.length > 0 && (
               <details className="chat-shelf">
                 <summary>{t("chat.shelf.title", { count: shelvedThreads.length })}</summary>

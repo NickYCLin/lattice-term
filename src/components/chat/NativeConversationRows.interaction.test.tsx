@@ -54,11 +54,12 @@ it("files native history without opening it on the drag-release click", async ()
   hostDocument.elementFromPoint = () => ({ closest: () => ({ dataset: { nodeId: projectId }, getBoundingClientRect: () => ({ top: 0, height: 100 }) }) });
   const moved = vi.fn();
   const opened = vi.fn();
+  const hidden = vi.fn();
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatThreadTree layout={layout} threads={[]}
     activeThreadId={null} workspace={projection.workspace} renderThread={() => null}
     renderNativeConversation={() => <button onClick={opened}>待分類的紀錄</button>}
-    onSelectThread={() => {}} onRemoveThread={() => {}} onToggleFolder={() => {}} onRenameFolder={() => {}}
+    onSelectThread={() => {}} onRemoveThread={() => {}} onHideNative={hidden} onToggleFolder={() => {}} onRenameFolder={() => {}}
     onRemoveFolder={() => {}} onCreateFolder={() => {}} onMoveNode={moved} /> </I18nProvider>));
   const props = (node: HostNode): Record<string, (event: unknown) => void> => {
     const key = Object.keys(node).find(name => name.startsWith("__reactProps$"))!;
@@ -80,6 +81,12 @@ it("files native history without opening it on the drag-release click", async ()
   const keyboardPrevented = vi.fn();
   props(tree).onClickCapture({ detail: 0, preventDefault: keyboardPrevented, stopPropagation: vi.fn() });
   expect(keyboardPrevented).not.toHaveBeenCalled();
+  const hide = allNodes(row).find(node => node.attributes.title === "從側欄隱藏")!;
+  const stopHide = vi.fn();
+  await act(async () => props(hide).onClick({ stopPropagation: stopHide }));
+  expect(stopHide).toHaveBeenCalledOnce();
+  expect(hidden).toHaveBeenCalledExactlyOnceWith(entry);
+  expect(opened).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
