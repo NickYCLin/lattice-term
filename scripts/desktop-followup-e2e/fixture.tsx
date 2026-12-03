@@ -43,8 +43,8 @@ function Fixture() {
       <section className="panel glass"><header className="panel__head"><h2 className="panel__title">Synthetic adjacent settings</h2></header>
         <div className="setting"><div className="setting__text"><strong>{"Synthetic long translation ".repeat(20)}</strong><p className="setting__description">{"Synthetic long unbroken content".repeat(30)}</p></div></div>
       </section></div>}
-    <section className="chat-view" id="archive-layout" style={{ height: 180 }}><aside className="chat-threads">{archiveStatus}</aside>
-      <div className="chat-main"><div className="chat-archive-status--mobile">{archiveStatus}</div>Synthetic conversation</div></section>
+    <section className="chat-view" id="archive-layout" style={{ height: 180 }}><aside className="chat-threads" />
+      <div className="chat-main"><div className="chat-archive-status">{archiveStatus}</div>Synthetic conversation</div></section>
     <AgentSessionImages sessionId="synthetic-only" active revision={revision} />
     <AgentSkillsPanel catalog={catalog} accountProfiles={[]} projectDirectory="/synthetic" />
     <ChatScrollFixture />

@@ -106,20 +106,21 @@ try {
   assert.equal(await evaluate("document.activeElement.getAttribute('role')"), "radio");
   await click("#startup");
   const archiveGeometry = [];
+  const archiveSelector = "#archive-layout .chat-main .chat-archive-status";
   for (const width of [320, 760, 1000]) {
     await call("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
     archiveGeometry.push(await evaluate(`(()=>{const main=document.querySelector('#archive-layout .chat-main').getBoundingClientRect(),aside=document.querySelector('#archive-layout .chat-threads').getBoundingClientRect();return {width:${width},main:{x:main.x,y:main.y,width:main.width},aside:{x:aside.x,y:aside.y,width:aside.width},overflow:document.querySelector('#archive-layout').scrollWidth-document.querySelector('#archive-layout').clientWidth}})()`));
-    const selector = width <= 720 ? "#archive-layout .chat-archive-status--mobile" : "#archive-layout .chat-threads";
-    assert(await evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width > 0`));
-    await click(selector + " .callout--danger .button:not(.button--ghost)");
-    await evaluate(`document.querySelector(${JSON.stringify(selector + " .callout--info button")}).focus()`); await key("Enter");
+    assert(await evaluate(`document.querySelector(${JSON.stringify(archiveSelector)}).getBoundingClientRect().width > 0`));
+    assert.equal(await evaluate("document.querySelectorAll('#archive-layout .callout--danger').length"), 1);
+    await click(archiveSelector + " .callout--danger .button:not(.button--ghost)");
+    await evaluate(`document.querySelector(${JSON.stringify(archiveSelector + " .callout--info button")}).focus()`); await key("Enter");
   }
   assert(archiveGeometry.every(item=>item.main.width>0 && item.overflow<=1), JSON.stringify(archiveGeometry));
   assert.equal(await evaluate("fixtureEvidence.archiveRetries"), 3);
   assert.equal(await evaluate("fixtureEvidence.archiveRestores"), 3);
-  await click("#archive-layout .chat-threads .callout--danger .button--ghost");
+  await click(archiveSelector + " .callout--danger .button--ghost");
   assert.equal(await evaluate("document.querySelector('#archive-layout .callout--danger')"), null);
-  assert.equal(await evaluate("document.querySelectorAll('#archive-layout .callout--info').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('#archive-layout .callout--info').length"), 1);
   const measurements = [];
   for (const width of [320, 760, 1280]) {
     await call("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
