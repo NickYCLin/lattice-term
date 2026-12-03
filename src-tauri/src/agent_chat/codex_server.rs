@@ -5,7 +5,8 @@
 //! for a conversation that already exists), and serves that turn and any
 //! follow-up. A loaded thread holds Codex's single-writer
 //! lock, so a conversation shared with Codex Desktop stays locked there for
-//! as long as our server lives. After each completed turn the
+//! as long as our server lives. An active goal may start another native turn
+//! before the current chat turn finishes. Otherwise, after completion the
 //! server's stdin is closed so it exits on its own and releases the thread;
 //! a later turn resumes it again, at the cost of a slower start. Approvals
 //! travel as server requests on the same channel, whatever the permission
@@ -38,6 +39,7 @@ const RELEASE_GRACE: Duration = Duration::from_secs(5);
 /// How long an interrupted turn may take to acknowledge before the server
 /// is killed outright.
 const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
+const GOAL_CONTINUATION_GRACE: Duration = Duration::from_secs(2);
 const RPC_INITIALIZE: u64 = 1;
 const RPC_THREAD_OPEN: u64 = 2;
 
@@ -47,6 +49,7 @@ enum RpcPurpose {
     ThreadOpen,
     BrowserReady { model: Option<String> },
     TurnStart { turn_id: String },
+    GoalRead,
     Interrupt,
 }
 
@@ -57,6 +60,8 @@ struct ActiveTurn {
     codex_turn_id: Option<String>,
     usage: Option<ChatUsage>,
     error: Option<String>,
+    goal_active: Option<bool>,
+    goal_finish: Option<(Instant, ChatEvent)>,
     /// Approval requests awaiting an answer, by card id, with the JSON-RPC
     /// id the answer must carry.
     pending: HashMap<String, Value>,
@@ -369,6 +374,9 @@ fn prepare_steer(
         .as_ref()
         .filter(|turn| turn.turn_id == expected_turn_id)
         .ok_or("That turn has ended. Keep this message queued instead.")?;
+    if turn.goal_finish.is_some() {
+        return Err("Codex is between goal turns. Keep this message queued instead.".into());
+    }
     let native_turn = turn
         .codex_turn_id
         .as_ref()
@@ -675,6 +683,8 @@ pub(super) async fn send_turn<S: ChatSink>(
                     codex_turn_id: None,
                     usage: None,
                     error: None,
+                    goal_active: None,
+                    goal_finish: None,
                     pending: HashMap::new(),
                 });
                 state.last_activity = Instant::now();
@@ -811,6 +821,8 @@ pub(super) async fn send_turn<S: ChatSink>(
                 codex_turn_id: None,
                 usage: None,
                 error: None,
+                goal_active: None,
+                goal_finish: None,
                 pending: HashMap::new(),
             }),
             queued: Some(QueuedTurn {
@@ -850,6 +862,16 @@ pub(super) async fn send_turn<S: ChatSink>(
                 continue;
             };
             let outcome = handle_line(&reader_server, &value);
+            if let Some(deadline) = outcome.goal_deadline {
+                let server = Arc::clone(&reader_server);
+                let sink = Arc::clone(&reader_sink);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+                    if let Some((turn_id, event)) = take_goal_finish(&server, deadline) {
+                        publish_finished(server, sink, turn_id, event).await;
+                    }
+                });
+            }
             if outcome.idle {
                 reader_server.release_after_turn().await;
             }
@@ -939,6 +961,18 @@ struct LineOutcome {
     writes: Vec<String>,
     /// Nothing is left for this server to do; its idle countdown starts.
     idle: bool,
+    goal_deadline: Option<Instant>,
+}
+
+fn take_goal_finish(server: &CodexServer, deadline: Instant) -> Option<(String, ChatEvent)> {
+    let mut state = server.state();
+    let (pending, _) = state.active.as_ref()?.goal_finish.as_ref()?;
+    if *pending != deadline {
+        return None;
+    }
+    let mut turn = state.active.take()?;
+    let (_, event) = turn.goal_finish.take()?;
+    Some((turn.turn_id, event))
 }
 
 fn is_idle(state: &ServerState) -> bool {
@@ -1171,6 +1205,41 @@ fn handle_line(server: &CodexServer, value: &Value) -> LineOutcome {
                     }
                 }
             }
+            RpcPurpose::GoalRead => {
+                let goal = value.get("result").and_then(|result| result.get("goal"));
+                let read_goal = goal
+                    .filter(|goal| str_field(goal, "threadId") == state.codex_thread_id.as_deref())
+                    .and_then(|goal| serde_json::from_value::<super::GoalState>(goal.clone()).ok())
+                    .filter(|goal| {
+                        goal.objective.len() <= 4096
+                            && matches!(
+                                goal.status.as_str(),
+                                "active"
+                                    | "paused"
+                                    | "blocked"
+                                    | "usageLimited"
+                                    | "budgetLimited"
+                                    | "complete"
+                            )
+                    });
+                if let Some(turn) = state
+                    .active
+                    .as_mut()
+                    .filter(|turn| turn.goal_active.is_none())
+                {
+                    turn.goal_active = Some(
+                        read_goal
+                            .as_ref()
+                            .is_some_and(|goal| goal.status == "active"),
+                    );
+                    if read_goal.is_some() {
+                        out.events.push((
+                            turn.turn_id.clone(),
+                            ChatEvent::GoalUpdated { goal: read_goal },
+                        ));
+                    }
+                }
+            }
             RpcPurpose::Interrupt => {}
         }
         return out;
@@ -1362,13 +1431,39 @@ fn handle_line(server: &CodexServer, value: &Value) -> LineOutcome {
     let Some(turn_id) = active_turn_id else {
         return out;
     };
-    out.events.extend(
-        super::runtime_events::codex_notification(method, &params)
-            .into_iter()
-            .map(|event| (turn_id.clone(), event)),
-    );
+    if matches!(
+        method,
+        "thread/goal/updated" | "thread/goal/cleared" | "turn/started" | "turn/completed"
+    ) && matches!((str_field(&params, "threadId"), state.codex_thread_id.as_deref()), (Some(a), Some(b)) if a != b)
+    {
+        return out;
+    }
+    for event in super::runtime_events::codex_notification(method, &params) {
+        if let (ChatEvent::GoalUpdated { goal }, Some(turn)) = (&event, state.active.as_mut()) {
+            turn.goal_active = Some(goal.as_ref().is_some_and(|goal| goal.status == "active"));
+        }
+        out.events.push((turn_id.clone(), event));
+    }
     match method {
         "turn/started" => {
+            if let Some(turn) = state
+                .active
+                .as_mut()
+                .filter(|turn| turn.goal_finish.is_some())
+            {
+                let Some(id) = params["turn"]["id"].as_str() else {
+                    return out;
+                };
+                if turn.codex_turn_id.as_deref() == Some(id) {
+                    return out;
+                }
+                turn.goal_finish = None;
+                turn.codex_turn_id = Some(id.to_string());
+                turn.usage = None;
+                turn.error = None;
+                turn.pending.clear();
+                return out;
+            }
             if let Some(id) = params["turn"]["id"].as_str() {
                 out.events.push((
                     turn_id.clone(),
@@ -1383,6 +1478,26 @@ fn handle_line(server: &CodexServer, value: &Value) -> LineOutcome {
                         .get("turn")
                         .and_then(|turn| str_field(turn, "id"))
                         .map(str::to_string);
+                }
+            }
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|turn| turn.goal_active.is_none())
+                && !state
+                    .pending_rpc
+                    .values()
+                    .any(|purpose| matches!(purpose, RpcPurpose::GoalRead))
+            {
+                if let Some(thread_id) = state.codex_thread_id.clone() {
+                    let id = state.next_rpc;
+                    state.next_rpc += 1;
+                    state.pending_rpc.insert(id, RpcPurpose::GoalRead);
+                    out.writes.push(rpc_line(
+                        id,
+                        "thread/goal/get",
+                        serde_json::json!({ "threadId": thread_id }),
+                    ));
                 }
             }
         }
@@ -1420,6 +1535,14 @@ fn handle_line(server: &CodexServer, value: &Value) -> LineOutcome {
             }
         }
         "turn/completed" => {
+            if let Some(turn) = state.active.as_ref() {
+                let reported = params["turn"]["id"].as_str();
+                if turn.goal_finish.is_some()
+                    || matches!((reported, turn.codex_turn_id.as_deref()), (Some(a), Some(b)) if a != b)
+                {
+                    return out;
+                }
+            }
             let duration_ms = params
                 .get("turn")
                 .and_then(|turn| turn.get("durationMs"))
@@ -1439,17 +1562,32 @@ fn handle_line(server: &CodexServer, value: &Value) -> LineOutcome {
                     Some("failed") => Some("The turn failed.".to_string()),
                     _ => None,
                 });
-            if let Some(turn) = state.active.take() {
-                out.events.push((
-                    turn.turn_id,
-                    ChatEvent::Finished {
-                        native_session_id: state.codex_thread_id.clone(),
-                        usage: turn.usage,
-                        cost_usd: None,
-                        duration_ms,
-                        error: error.or(turn.error),
-                    },
-                ));
+            if let Some(mut turn) = state.active.take() {
+                let error = error.or(turn.error.take());
+                let goal_may_continue = turn.goal_active.unwrap_or_else(|| {
+                    state
+                        .pending_rpc
+                        .values()
+                        .any(|purpose| matches!(purpose, RpcPurpose::GoalRead))
+                });
+                let defer = goal_may_continue
+                    && error.is_none()
+                    && params["turn"]["status"].as_str() == Some("completed");
+                let event = ChatEvent::Finished {
+                    native_session_id: state.codex_thread_id.clone(),
+                    usage: turn.usage.take(),
+                    cost_usd: None,
+                    duration_ms,
+                    error,
+                };
+                if defer {
+                    let deadline = Instant::now() + GOAL_CONTINUATION_GRACE;
+                    turn.goal_finish = Some((deadline, event));
+                    state.active = Some(turn);
+                    out.goal_deadline = Some(deadline);
+                    return out;
+                }
+                out.events.push((turn.turn_id, event));
             }
             mark_idle(&state, &mut out);
         }
@@ -1657,7 +1795,9 @@ pub(super) fn stop_expected(
         }
         (
             state.codex_thread_id.clone(),
-            turn.codex_turn_id.clone(),
+            turn.codex_turn_id
+                .clone()
+                .filter(|_| turn.goal_finish.is_none()),
             turn.turn_id.clone(),
         )
     };
@@ -2056,6 +2196,8 @@ mod tests {
                 codex_turn_id: None,
                 usage: None,
                 error: None,
+                goal_active: None,
+                goal_finish: None,
                 pending: HashMap::new(),
             }),
             queued: Some(QueuedTurn {
@@ -2430,6 +2572,117 @@ mod tests {
             &out.events[0].1,
             ChatEvent::Finished { error: Some(_), .. }
         ));
+    }
+
+    #[test]
+    fn active_goal_adopts_a_native_followup_without_finishing_the_desktop_turn() {
+        let server = server_with(steer_ready_state());
+        let local_id = server.state().active.as_ref().unwrap().turn_id.clone();
+        let first = server
+            .state()
+            .active
+            .as_ref()
+            .unwrap()
+            .codex_turn_id
+            .clone()
+            .unwrap();
+        feed(
+            &server,
+            r#"{"method":"thread/goal/updated","params":{"goal":{"objective":"Synthetic","status":"active","tokensUsed":1,"timeUsedSeconds":1}}}"#,
+        );
+        let waiting = handle_line(
+            &server,
+            &serde_json::json!({
+                "method": "turn/completed", "params": {"turn": {"id": first, "status": "completed"}}
+            }),
+        );
+        assert!(waiting.events.is_empty());
+        assert!(!waiting.idle);
+        let deadline = waiting.goal_deadline.unwrap();
+
+        let followup = feed(
+            &server,
+            r#"{"method":"turn/started","params":{"turn":{"id":"goal-followup"}}}"#,
+        );
+        assert!(
+            followup.events.is_empty(),
+            "do not replace the original prompt's fork anchor"
+        );
+        assert_eq!(
+            server
+                .state()
+                .active
+                .as_ref()
+                .unwrap()
+                .codex_turn_id
+                .as_deref(),
+            Some("goal-followup")
+        );
+        assert!(take_goal_finish(&server, deadline).is_none());
+
+        feed(
+            &server,
+            r#"{"method":"thread/goal/updated","params":{"goal":{"objective":"Synthetic","status":"complete","tokensUsed":2,"timeUsedSeconds":2}}}"#,
+        );
+        let ended = feed(
+            &server,
+            r#"{"method":"turn/completed","params":{"turn":{"id":"goal-followup","status":"completed"}}}"#,
+        );
+        assert!(ended.idle);
+        assert!(
+            matches!(&ended.events[..], [(id, ChatEvent::Finished { error: None, .. })] if id == &local_id)
+        );
+    }
+
+    #[test]
+    fn active_goal_without_a_followup_releases_the_writer_once() {
+        let server = server_with(steer_ready_state());
+        feed(
+            &server,
+            r#"{"method":"thread/goal/updated","params":{"goal":{"objective":"Synthetic","status":"active","tokensUsed":1,"timeUsedSeconds":1}}}"#,
+        );
+        let outcome = feed(
+            &server,
+            r#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#,
+        );
+        let deadline = outcome.goal_deadline.unwrap();
+        assert!(!is_idle(&server.state()));
+        assert!(matches!(
+            take_goal_finish(&server, deadline),
+            Some((_, ChatEvent::Finished { error: None, .. }))
+        ));
+        assert!(is_idle(&server.state()));
+        assert!(take_goal_finish(&server, deadline).is_none());
+    }
+
+    #[test]
+    fn resumed_turn_reads_its_goal_without_overriding_a_live_update() {
+        for live_update in [false, true] {
+            let server = server_with(steer_ready_state());
+            let started = feed(
+                &server,
+                r#"{"method":"turn/started","params":{"threadId":"native-thread","turn":{"id":"native-turn"}}}"#,
+            );
+            let lookup: Value = serde_json::from_str(&started.writes[0]).unwrap();
+            assert_eq!(lookup["method"], "thread/goal/get");
+            if live_update {
+                feed(
+                    &server,
+                    r#"{"method":"thread/goal/cleared","params":{"threadId":"native-thread"}}"#,
+                );
+            }
+            handle_line(
+                &server,
+                &serde_json::json!({
+                    "id": lookup["id"], "result": {"goal": {"threadId":"native-thread",
+                        "objective":"Resumed goal","status":"active","tokensUsed":1,"timeUsedSeconds":1}}
+                }),
+            );
+            assert_eq!(
+                server.state().active.as_ref().unwrap().goal_active,
+                Some(!live_update)
+            );
+        }
     }
 
     #[tokio::test]
