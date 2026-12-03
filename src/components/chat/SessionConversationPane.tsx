@@ -136,10 +136,13 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     finally { forkLock.current = false; setForkWorking(false); }
   }
   const toolRows = useMemo(() => sessionToolRows(conversation.messages), [conversation.messages]);
-  const matches = searchOpen && search.trim() ? toolRows.flatMap(row => {
-    const alias = row.aliases.find(index => conversation.messages[Number(index)]?.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const firstUser = useMemo(() => conversation.messages.findIndex(row => !row.tool && row.role === "user"), [conversation.messages]);
+  const firstAddressableReply = useMemo(() => conversation.messages.findIndex(row => !row.tool && row.role === "assistant" && row.nativeMessageId), [conversation.messages]);
+  const query = search.trim().toLocaleLowerCase();
+  const matches = useMemo(() => searchOpen && query ? toolRows.flatMap(row => {
+    const alias = row.aliases.find(index => conversation.messages[Number(index)]?.text.toLocaleLowerCase().includes(query));
     return alias === undefined ? [] : [Number(alias)];
-  }) : [];
+  }) : [], [searchOpen, query, toolRows, conversation.messages]);
   const match = matches[searchIndex % Math.max(1, matches.length)];
   useEffect(() => { if (searchOpen) searchRef.current?.focus(); }, [searchOpen]);
   useEffect(() => {
@@ -323,7 +326,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
         <ConversationTimeline collapseDefault={readStoredPreferences().chatCollapseCompletedTurns}
           latestFinished={!working && !attention && !nativePending && !conversation.approval && session.state === "done" && session.stateSource === "integration"} match={match === undefined ? undefined : String(match)}
           rows={toolRows.map(row => {
-          const message = row.value, index = conversation.messages.indexOf(message);
+          const message = row.value, index = Number(row.aliases[0]);
           const hit = match !== undefined && row.aliases.includes(String(match));
           const node = message.record && !["user","assistant","tool"].includes(message.record.kind)
             ? <div data-session-message={hit ? match : index} className={hit ? "chat-search__match" : undefined}><NativeRecordView item={message.record} threadId={session.sessionId} directory={session.workingDirectory} forceOpen={hit} /></div> : message.tool
@@ -334,7 +337,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
           const canFork = onFork && !working && !attention && !blocked && !nativePending && queuedCount === 0;
           const hasBoundary = session.definitionId === "codex" ? Boolean(message.nativeTurnId) : Boolean(message.nativeMessageId);
           const canEdit = canFork && message.role === "user" && (session.definitionId === "codex" ? hasBoundary
-            : !conversation.messages.slice(0, index).some(row => !row.tool && row.role === "user") || conversation.messages.slice(0, index).some(row => !row.tool && row.role === "assistant" && row.nativeMessageId));
+            : firstUser === index || (firstAddressableReply !== -1 && firstAddressableReply < index));
           return <div key={message.renderId ?? index} data-session-message={index} className={index === match ? "chat-search__match" : undefined}><SessionMessage
             message={message} assistant={assistant} directory={session.workingDirectory} sessionId={session.sessionId} onOpenFile={setArtifact}
             onEdit={canEdit ? text => fork(index, text) : undefined}
