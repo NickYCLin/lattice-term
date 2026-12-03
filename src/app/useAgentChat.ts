@@ -370,6 +370,7 @@ export function useAgentChat(
     setStoredLayout(current => reconcileProjectChatLayout(current, threads));
   }, [threads, setStoredLayout]);
   const threadsRef = useRef(threads);
+  const preparingTurns = useRef(new Set<string>());
   const pendingSteers = useRef(new Set<string>());
   const pendingApprovals = useRef(new Map<string, Promise<void>>());
   // In-memory only: native writers are released between turns, losing their
@@ -934,6 +935,7 @@ export function useAgentChat(
     const proxy = thread.provider === "cliproxyapi" && typeof localStorage !== "undefined"
       ? findCliProxy(loadCliProxySettings(localStorage), thread.proxyId)
       : null;
+    preparingTurns.current.add(turnId);
     changeThreads(() => snapshot);
     try {
       const { invoke } = await core();
@@ -960,6 +962,7 @@ export function useAgentChat(
       const context=thread.handoff&&!nativeAction&&!thread.handoff.transcript.startsWith("# 結構化交接摘要") ? await structureContext(thread.handoff.sourceDefinitionId,thread.handoff.transcript,handoffSourceItems(thread.items)) : null;
       if (threadsRef.current.find(entry => entry.id === id)?.runningTurnId !== turnId) return;
       const sendThread=context&&thread.handoff ? {...thread,handoff:{...thread.handoff,transcript:context.text}} : thread;
+      preparingTurns.current.delete(turnId);
       await invoke(directProxy ? "agent_chat_proxy_send" : "agent_chat_send", {
         ...(directProxy ? { history: proxyChatHistory(thread.items) } : {}),
         request: {
@@ -986,11 +989,14 @@ export function useAgentChat(
         },
       });
     } catch (reason) {
+      if (threadsRef.current.find(entry => entry.id === id)?.runningTurnId !== turnId) return;
       completionTracker.current.cancel(id);
       const message = reason instanceof Error ? reason.message : String(reason);
       changeThreads((current) =>
         current.map((entry) => (entry.id === id ? failTurn(entry, turnId, message) : entry)),
       );
+    } finally {
+      preparingTurns.current.delete(turnId);
     }
   }, [isHistoryReady]);
 
@@ -1093,6 +1099,15 @@ export function useAgentChat(
     completionTracker.current.cancel(id);
     changeThreads(current => current.map(thread => thread.id === id ? { ...thread, queuePaused: true } : thread));
     if (!turnId) return;
+    // A stop sent to the backend here would find nothing to interrupt.
+    if (preparingTurns.current.delete(turnId)) {
+      changeThreads(current => current.map(entry => entry.id === id ? applyChatEvent(entry, {
+        threadId: id, turnId,
+        event: { kind: "finished", nativeSessionId: null, usage: null, costUsd: null,
+          durationMs: null, error: "The turn was interrupted." },
+      }) : entry));
+      return;
+    }
     // A subtask on another machine has nothing running here to stop.
     const remote = thread.remote;
     if (remote) {
