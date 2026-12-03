@@ -3172,6 +3172,10 @@ impl AgentRegistry {
         Ok(self.refresh_completed_turn_from_rollout(session_id))
     }
 
+    pub(crate) fn desktop_reconcile_prompt(&self, session_id: &str) -> bool {
+        self.reconcile_completed_turn_from_rollout(session_id, true)
+    }
+
     /// When the official hook never reported, a finished native transcript is
     /// enough to release a stale turn lock and a stale heuristic "working"
     /// guess. Human drafts, approvals and an actually open turn stay blocked.
@@ -3280,7 +3284,7 @@ impl AgentRegistry {
     /// Same authority and event stream for the sidebar, tabs and chat header;
     /// this runs without requiring a focused view or an MCP state request.
     fn refresh_observed_lifecycle(&self, session_id: &str) {
-        self.reconcile_completed_turn_from_rollout(session_id, true);
+        self.desktop_reconcile_prompt(session_id);
         if self.settle_silent_working(session_id) {
             if let Ok(entry) = self.get(session_id) {
                 if let Some(sink) = entry.state_sink.upgrade() {

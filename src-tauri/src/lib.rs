@@ -3036,11 +3036,7 @@ fn prompt_readiness_result(
     session_id: &str,
     reconcile: bool,
 ) -> Result<serde_json::Value, String> {
-    let reconciled = if reconcile {
-        Some(registry.mcp_reconcile_prompt(session_id)?)
-    } else {
-        None
-    };
+    let reconciled = reconcile.then(|| registry.desktop_reconcile_prompt(session_id));
     serde_json::to_value(prompt_readiness_view(registry, session_id, reconciled)?)
         .map_err(|error| error.to_string())
 }

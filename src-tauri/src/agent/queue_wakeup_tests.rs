@@ -167,6 +167,21 @@ fn repeated_official_readiness_wakes_a_previously_blocked_queue() {
 
 #[test]
 fn watchdog_dispatches_desktop_queue_only_after_a_fresh_codex_receipt_and_empty_prompt() {
+    assert_codex_queue_reconciliation(|registry, session_id, _| {
+        registry.refresh_observed_lifecycle(session_id);
+        registry.refresh_observed_lifecycle(session_id);
+    });
+}
+
+#[test]
+fn desktop_reconcile_dispatches_desktop_queue_only_after_a_fresh_codex_receipt_and_empty_prompt() {
+    assert_codex_queue_reconciliation(|registry, session_id, should_send| {
+        assert_eq!(registry.desktop_reconcile_prompt(session_id), should_send);
+        assert!(!registry.desktop_reconcile_prompt(session_id));
+    });
+}
+
+fn assert_codex_queue_reconciliation(reconcile: impl Fn(&AgentRegistry, &str, bool)) {
     for case in ["ready", "older-receipt", "draft", "unknown-screen", "mcp"] {
         let fixture = QueueFixture::new();
         let entry = fixture.registry.get(&fixture.id).unwrap();
@@ -236,8 +251,7 @@ fn watchdog_dispatches_desktop_queue_only_after_a_fresh_codex_receipt_and_empty_
             entry.queued_prompts.lock().unwrap().front_mut().unwrap().mcp_grant_epoch = Some(1);
         }
         assert!(!fixture.registry.refresh_completed_turn_from_rollout(&fixture.id));
-        fixture.registry.refresh_observed_lifecycle(&fixture.id);
-        fixture.registry.refresh_observed_lifecycle(&fixture.id);
+        reconcile(&fixture.registry, &fixture.id, case == "ready");
         assert_eq!(fixture.depth(), 1, "{case}");
         let writes = fixture.writes.lock().unwrap();
         assert_eq!(writes.as_slice(), if case == "ready" { &b"queued-next\r"[..] } else { &[] }, "{case}");
