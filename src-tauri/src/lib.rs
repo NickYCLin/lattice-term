@@ -2989,20 +2989,60 @@ fn prompt_readiness_view(
 }
 
 #[tauri::command]
-fn agent_prompt_readiness(
+async fn agent_prompt_readiness(
     session_id: String,
     registry: State<'_, Arc<AgentRegistry>>,
-) -> Result<PromptReadinessView, String> {
-    prompt_readiness_view(registry.inner(), &session_id, None)
+    daemon: State<'_, AppDaemon>,
+) -> Result<serde_json::Value, String> {
+    desktop_prompt_readiness(session_id, registry.inner(), daemon.inner(), false).await
 }
 
 #[tauri::command]
-fn agent_reconcile_prompt(
+async fn agent_reconcile_prompt(
     session_id: String,
     registry: State<'_, Arc<AgentRegistry>>,
-) -> Result<PromptReadinessView, String> {
-    let reconciled = registry.mcp_reconcile_prompt(&session_id)?;
-    prompt_readiness_view(registry.inner(), &session_id, Some(reconciled))
+    daemon: State<'_, AppDaemon>,
+) -> Result<serde_json::Value, String> {
+    desktop_prompt_readiness(session_id, registry.inner(), daemon.inner(), true).await
+}
+
+async fn desktop_prompt_readiness(
+    session_id: String,
+    registry: &Arc<AgentRegistry>,
+    daemon: &AppDaemon,
+    reconcile: bool,
+) -> Result<serde_json::Value, String> {
+    if crate::agent_daemon::owns(&session_id) {
+        return daemon
+            .request(
+                false,
+                crate::agent_daemon::Request::PromptReadiness {
+                    session_id,
+                    reconcile,
+                },
+            )
+            .await;
+    }
+    let registry = Arc::clone(registry);
+    tauri::async_runtime::spawn_blocking(move || {
+        prompt_readiness_result(&registry, &session_id, reconcile)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn prompt_readiness_result(
+    registry: &AgentRegistry,
+    session_id: &str,
+    reconcile: bool,
+) -> Result<serde_json::Value, String> {
+    let reconciled = if reconcile {
+        Some(registry.mcp_reconcile_prompt(session_id)?)
+    } else {
+        None
+    };
+    serde_json::to_value(prompt_readiness_view(registry, session_id, reconciled)?)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

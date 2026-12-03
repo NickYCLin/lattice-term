@@ -461,6 +461,10 @@ pub enum Request {
     ReadQueue {
         session_id: String,
     },
+    PromptReadiness {
+        session_id: String,
+        reconcile: bool,
+    },
     EditQueuedPrompt {
         session_id: String,
         prompt_id: String,

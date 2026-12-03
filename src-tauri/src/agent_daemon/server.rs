@@ -1446,6 +1446,10 @@ pub fn dispatch(context: &Context, body: Request) -> Result<Value, String> {
         Request::ReadQueue { session_id } => {
             to_value(&agent::queued_prompt_views(registry, &session_id)?)
         }
+        Request::PromptReadiness {
+            session_id,
+            reconcile,
+        } => crate::prompt_readiness_result(registry, &session_id, reconcile),
         Request::EditQueuedPrompt {
             session_id,
             prompt_id,
@@ -2604,6 +2608,29 @@ mod observer_transport_tests {
             assert_eq!(
                 dispatch_as(&context, ClientRole::Observer, "client", request).unwrap_err(),
                 OBSERVER_NOT_ALLOWED
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_desktop_reads_and_reconciles_prompt_readiness() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = test_context(dir.path());
+        for reconcile in [false, true] {
+            let request = || Request::PromptReadiness {
+                session_id: "agent-bg-missing".into(),
+                reconcile,
+            };
+            assert_eq!(
+                dispatch_as(&context, ClientRole::Observer, "client", request()).unwrap_err(),
+                OBSERVER_NOT_ALLOWED
+            );
+            let expected =
+                crate::prompt_readiness_result(&context.registry, "agent-bg-missing", reconcile)
+                    .unwrap_err();
+            assert_eq!(
+                dispatch_as(&context, ClientRole::Desktop, "desktop", request()).unwrap_err(),
+                expected
             );
         }
     }
