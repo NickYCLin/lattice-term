@@ -19,6 +19,8 @@ const READINESS_MESSAGE_KEYS = {
   terminal_output_unsettled: "sessionChat.readiness.terminal_output_unsettled",
   terminal_screen_unknown: "sessionChat.readiness.terminal_screen_unknown",
   terminal_prompt_unconfirmed: "sessionChat.readiness.terminal_prompt_unconfirmed",
+  terminal_dialog_or_work: "sessionChat.readiness.terminal_dialog_or_work",
+  terminal_profile_unsupported: "sessionChat.readiness.terminal_profile_unsupported",
   terminal_input_not_empty: "sessionChat.readiness.terminal_input_not_empty",
   desktop_editing: "sessionChat.readiness.desktop_editing",
   desktop_paste_incomplete: "sessionChat.readiness.desktop_paste_incomplete",

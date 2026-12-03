@@ -31,13 +31,13 @@ export function SessionPromptReadinessNotice({
   onOpenTerminal?: () => void;
 }) {
   const { t } = useI18n();
-  const blockers = (readiness?.blockers ?? []).filter(code =>
-    !["control_not_granted", "input_profile_unsupported", "integration_not_reported", "queued_prompts_pending"].includes(code));
+  const blockers = [...new Set((readiness?.blockers ?? []).filter(code =>
+    !["control_not_granted", "input_profile_unsupported", "integration_not_reported", "queued_prompts_pending"].includes(code)))];
   if (!sendRejected && blockers.length === 0 && !error) return null;
   const primary = blockers.find(code => ["terminal_input_not_empty", "desktop_editing", "approval_pending"].includes(code)) ?? blockers[0];
   const label = (code: string) => {
     const key = readinessReasonKey(code);
-    return key ? t(key) : code;
+    return key ? t(key) : t("sessionChat.readiness.unknown");
   };
   const details = blockers.filter(code => code !== primary);
   return (
@@ -57,7 +57,7 @@ export function SessionPromptReadinessNotice({
       {primary && <p>{label(primary)}</p>}
       {sendRejected && <p>{t("sessionChat.notReady")}</p>}
       {readiness?.writerHolder && <p>{t("handoff.holder", { kind: readiness.writerHolder.kind, pid: readiness.writerHolder.pid })}</p>}
-      {error && !blockers.includes(error) && <p role="alert">{label(error)}</p>}
+      {error && !blockers.includes(error) && <p role="alert">{/^[a-z]+(?:_[a-z]+)+$/.test(error) ? label(error) : error}</p>}
       {details.length > 0 && <details>
         <summary>{t("agents.skills.details")}</summary>
         {details.map(code => <p key={code}>{label(code)}</p>)}

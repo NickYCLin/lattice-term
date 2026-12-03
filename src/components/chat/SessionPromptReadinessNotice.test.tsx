@@ -36,6 +36,19 @@ it("hides the notice once readiness is restored", () => {
   expect(html).toBe("");
 });
 
+it("shows terminal blockers without exposing raw or repeated codes", () => {
+  const html = render({
+    ready: false,
+    blockers: ["terminal_dialog_or_work", "terminal_dialog_or_work", "terminal_profile_unsupported", "future_blocker"],
+    basis: "unconfirmed",
+    unconfirmedMs: null,
+  });
+  expect(html.match(/終端機可能還在工作或等待輸入/g)).toHaveLength(1);
+  expect(html).toContain("無法確認這個助理是否可接收訊息");
+  expect(html).toContain("無法確認終端機是否已準備好接收訊息");
+  expect(html).not.toMatch(/terminal_dialog_or_work|terminal_profile_unsupported|future_blocker/);
+});
+
 it("offers the terminal when native input still needs review", () => {
   const html = render({ ready: false, blockers: ["terminal_input_not_empty"], basis: "unconfirmed", unconfirmedMs: null });
   expect(html).toContain("終端輸入欄不是空的");
