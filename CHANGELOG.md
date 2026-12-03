@@ -4,6 +4,34 @@
 
 ---
 
+## [2026.12.4](https://github.com/NickYCLin/lattice-term/compare/v2026.12.3...v2026.12.4) (2026-12-03)
+
+
+### 🛠️ 問題修正
+
+* **chat:** 保留 Codex 目標的自動續跑 ([71905ac](https://github.com/NickYCLin/lattice-term/commit/71905acbfffb69c3c288baf29fe37ed0e6b50ba7))
+* **chat:** 允許從側欄隱藏原生對話 ([84a134f](https://github.com/NickYCLin/lattice-term/commit/84a134f0a46789d8a73f8b1e3e870e6fcc438cb5))
+* **chat:** 分開顯示目標與回合狀態 ([89a0fd9](https://github.com/NickYCLin/lattice-term/commit/89a0fd91f568c541cdd5300775686373cc6f132d))
+* **chat:** 合併重複的回合中斷提示 ([7b8f47c](https://github.com/NickYCLin/lattice-term/commit/7b8f47ce8095ad8d126fb2cf8229708ebd0c6474))
+* **chat:** 完成目標後收起頂部提示 ([76b304f](https://github.com/NickYCLin/lattice-term/commit/76b304f76a93c9b8706f9d0299f0d6078425ce8c))
+* **chat:** 標清整體目標與回合完成 ([9b81adf](https://github.com/NickYCLin/lattice-term/commit/9b81adf92376a01273a9794a13ed28f718a09640))
+* **chat:** 統一對話執行中的標記 ([d36580a](https://github.com/NickYCLin/lattice-term/commit/d36580a7316c5707fe6b560be09e1dff627f15ac))
+* **chat:** 翻譯終端就緒提示並允許關閉 ([690db40](https://github.com/NickYCLin/lattice-term/commit/690db407cf2acf5f02d149f8d6c3b5ef2c527cec))
+* **chat:** 補齊終端就緒提示 ([7e9faa5](https://github.com/NickYCLin/lattice-term/commit/7e9faa5f0abed6c2125d9aad5a774145a617804a))
+* **chat:** 讓背景對話能重新對帳 ([48baed1](https://github.com/NickYCLin/lattice-term/commit/48baed1051919d8771363cd3f02be1fed3656398))
+* **chat:** 避免快速送出漏掉最新草稿 ([2f1cf93](https://github.com/NickYCLin/lattice-term/commit/2f1cf93c4d87899fa4660f1991504012f5aaf7e4))
+* **chat:** 重新對帳後續送桌面佇列 ([79a85cd](https://github.com/NickYCLin/lattice-term/commit/79a85cd6aa1607a77ef05df80f6da8f1b4999876))
+* **terminal:** 統一工作階段的執行標記 ([c85485e](https://github.com/NickYCLin/lattice-term/commit/c85485ee3e3c8baf0ccab68fb460dba61ba4a02e))
+* 封存對話時中止尚未送出的回合 ([3beb588](https://github.com/NickYCLin/lattice-term/commit/3beb588b4309d63aa09eef7cbe00ecab52ca8cf1))
+* 統一對話封存提示的位置 ([d50e13b](https://github.com/NickYCLin/lattice-term/commit/d50e13b439efc9ff4cb1914e911e56d4949d6210))
+* 讓送出前的對話回合可以停止 ([b665696](https://github.com/NickYCLin/lattice-term/commit/b66569646b87171c215f148001880ddf5f2d6bb5))
+
+
+### ⚡ 效能與體驗優化
+
+* **chat:** 平行準備送出前的檢查 ([72662cb](https://github.com/NickYCLin/lattice-term/commit/72662cbd33114a4ecb0b040b72d941143d8af216))
+* **chat:** 減少長對話的重複掃描 ([e0e58ba](https://github.com/NickYCLin/lattice-term/commit/e0e58bad1ad7b0ae49dc29eceb2403a2d5ff3db6))
+
 ## [2026.12.3](https://github.com/NickYCLin/lattice-term/compare/v2026.12.1...v2026.12.3) (2026-12-02)
 
 
