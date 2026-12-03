@@ -391,6 +391,18 @@ export function useAgentChat(
     setThreads(next);
   }, []);
 
+  const interruptPreparingTurn = useCallback((id: string, turnId: string | null) => {
+    // The backend has not received this turn, so finish it locally.
+    if (!turnId || !preparingTurns.current.delete(turnId)) return false;
+    completionTracker.current.cancel(id);
+    changeThreads(current => current.map(entry => entry.id === id ? applyChatEvent(entry, {
+      threadId: id, turnId,
+      event: { kind: "finished", nativeSessionId: null, usage: null, costUsd: null,
+        durationMs: null, error: "The turn was interrupted." },
+    }) : entry));
+    return true;
+  }, [changeThreads]);
+
   const nativeHistory = useNativeHistory();
   const [sideHistoryThreadId, setSideHistoryThreadId] = useState<string | null>(null);
   const mirror = threads.find(thread => thread.id === activeThreadId && isNativeHistoryMirror(thread) && !thread.runningTurnId);
@@ -697,7 +709,7 @@ export function useAgentChat(
 
   const remove = useCallback(async (id: string, profileConfigPath?: string | null) => {
     if (removals.current.has(id)) return;
-    const threadToDelete = threadsRef.current.find(thread => thread.id === id);
+    let threadToDelete = threadsRef.current.find(thread => thread.id === id);
     if (threadToDelete?.pendingOperation || handingOffThreads.current.has(id)) {
       reportRemovalFailure(id, "Wait for the native operation to finish before deleting this conversation.");
       return;
@@ -707,7 +719,11 @@ export function useAgentChat(
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.map(entry => entry.id === id ? { ...entry, pending: true } : entry)
       : current);
-    completionTracker.current.cancel(id);
+    if (threadToDelete && interruptPreparingTurn(id, threadToDelete.runningTurnId)) {
+      threadToDelete = threadsRef.current.find(thread => thread.id === id);
+    } else {
+      completionTracker.current.cancel(id);
+    }
     // A Codex thread keeps a server alive between turns; closing the thread
     // must end it whether or not a turn is running. A mirror of a subtask on
     // another machine has no local thread to close.
@@ -756,7 +772,7 @@ export function useAgentChat(
     setRemovalErrors(current => current.some(entry => entry.id === id)
       ? current.filter(entry => entry.id !== id)
       : current);
-  }, [reportRemovalFailure]);
+  }, [interruptPreparingTurn, reportRemovalFailure]);
 
   const undoArchive = useCallback(async () => {
     const receipt = archivedThread.current;
@@ -1096,18 +1112,10 @@ export function useAgentChat(
     if (expectedTurnId !== undefined && thread?.runningTurnId !== expectedTurnId) throw new Error("The active turn changed. Refresh before stopping it.");
     if (!thread) return;
     const turnId = thread.runningTurnId;
+    if (interruptPreparingTurn(id, turnId)) return;
     completionTracker.current.cancel(id);
     changeThreads(current => current.map(thread => thread.id === id ? { ...thread, queuePaused: true } : thread));
     if (!turnId) return;
-    // A stop sent to the backend here would find nothing to interrupt.
-    if (preparingTurns.current.delete(turnId)) {
-      changeThreads(current => current.map(entry => entry.id === id ? applyChatEvent(entry, {
-        threadId: id, turnId,
-        event: { kind: "finished", nativeSessionId: null, usage: null, costUsd: null,
-          durationMs: null, error: "The turn was interrupted." },
-      }) : entry));
-      return;
-    }
     // A subtask on another machine has nothing running here to stop.
     const remote = thread.remote;
     if (remote) {
@@ -1116,7 +1124,7 @@ export function useAgentChat(
     }
     const { invoke } = await core();
     await invoke<boolean>("agent_chat_stop", { threadId: id, expectedTurnId: turnId });
-  }, []);
+  }, [interruptPreparingTurn]);
 
   const enqueue = useCallback((id: string, prompt: string, attachments: readonly ChatAttachment[], profileConfigPath: string | null = null, mentions: readonly ChatMention[] = []) => {
     if (removals.current.has(id)) throw new Error("Wait for this conversation to finish removing before sending.");

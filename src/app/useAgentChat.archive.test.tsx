@@ -50,6 +50,55 @@ it("waits for an in-flight archive before dispatching chat input", async () => {
   } finally { await act(async () => root.unmount()); }
 });
 
+it.each(["fails", "succeeds"] as const)("does not dispatch a preparing turn when archive %s", async outcome => {
+  const container = installFakeDom();
+  vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("removeEventListener", () => {});
+  let finishPreparation!: () => void;
+  let finishArchive!: () => void;
+  invoke.mockImplementation(async command => {
+    if (command === "agent_chat_models") return new Promise(resolve => { finishPreparation = () => resolve([]); });
+    if (command === "agent_chat_delete_native_conversation") return new Promise<void>((resolve, reject) => {
+      finishArchive = () => outcome === "succeeds" ? resolve() : reject(new Error("Could not archive"));
+    });
+    if (command === "agent_chat_local_history_snapshot") return { messages: [], truncated: false, archived: false };
+    if (command === "agent_chat_supported") return ["codex"];
+  });
+  let chat!: AgentChatApi;
+  function Probe() { chat = useAgentChat(); return null; }
+  const root = createRoot(container as unknown as Element);
+  const history = { entries: [], profileKey: "[]" } as unknown as NativeHistory;
+  try {
+    await act(async () => root.render(<NativeHistoryContext.Provider value={history}><Probe /></NativeHistoryContext.Provider>));
+    let id = "";
+    await act(async () => {
+      id = chat.importNativeConversation({ definitionId: "codex", nativeSessionId: "archive-preparing",
+        workingDirectory: "/fixture", title: "Archive while preparing", accountProfileId: null, messages: [] }).id;
+    });
+    let sending!: Promise<void>;
+    await act(async () => { sending = chat.send(id, "preparing to send"); });
+    await act(async () => chat.enqueue(id, "keep queued", []));
+    let archiving!: Promise<void>;
+    await act(async () => { archiving = chat.removeThread(id); });
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_close")).toHaveLength(1);
+
+    await act(async () => { finishPreparation(); await sending; });
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(0);
+    await act(async () => { finishArchive(); await archiving; });
+    if (outcome === "succeeds") {
+      expect(chat.getThread(id)).toBeUndefined();
+      await act(async () => chat.undoArchive());
+    } else {
+      expect(chat.removal?.error).toBe("Could not archive");
+    }
+    expect(invoke.mock.calls.filter(([command]) => command === "agent_chat_send")).toHaveLength(0);
+    const thread = chat.getThread(id);
+    expect(thread).toMatchObject({ runningTurnId: null, queuePaused: true });
+    expect(thread?.pendingInputs?.map(input => input.prompt)).toEqual(["keep queued"]);
+    expect(thread?.items.filter(item => item.type === "turnEnd")).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("keeps failed archives retryable when another archive succeeds", async () => {
   const container = installFakeDom();
   vi.stubGlobal("addEventListener", () => {});
