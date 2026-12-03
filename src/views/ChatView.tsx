@@ -466,18 +466,9 @@ export function ChatView({
     workingDirectory: previous?.workingDirectory ?? "",
   };
 
-  const archiveStatus = <ChatArchiveStatus error={chat.removal?.error} pending={chat.removal?.pending}
-    receipt={chat.archivedReceipt} onDismiss={chat.dismissRemovalError} onRetry={() => {
-      if (!chat.removal) return;
-      const thread = chat.getThread(chat.removal.id);
-      const profile = accountProfiles.find(profile => profile.id === thread?.accountProfileId);
-      void chat.removeThread(chat.removal.id, profile?.configDirectory ?? null);
-    }} onRestore={() => void chat.undoArchive()} />;
-
   return (
     <section className="chat-view" aria-label={t(mode === "automations" ? "automation.title" : "chat.title")}>
       <aside className="chat-threads">
-        {archiveStatus}
         {renameError && <Callout tone="warn">{renameError}</Callout>}
         <div className="chat-threads__header">
           <div className="chat-composer__actions">
@@ -677,7 +668,15 @@ export function ChatView({
 
       <div className="chat-main">
         <CompactionNotice />
-        {(chat.removal?.error || chat.archivedReceipt) && <div className="chat-archive-status--mobile">{archiveStatus}</div>}
+        {(chat.removal?.error || chat.archivedReceipt) && <div className="chat-archive-status">
+          <ChatArchiveStatus error={chat.removal?.error} pending={chat.removal?.pending}
+            receipt={chat.archivedReceipt} onDismiss={chat.dismissRemovalError} onRetry={() => {
+              if (!chat.removal) return;
+              const thread = chat.getThread(chat.removal.id);
+              const profile = accountProfiles.find(profile => profile.id === thread?.accountProfileId);
+              void chat.removeThread(chat.removal.id, profile?.configDirectory ?? null);
+            }} onRestore={() => void chat.undoArchive()} />
+        </div>}
         {mode === "automations" && agents.mode !== "unavailable" ? (
           composingAutomation || shownAutomationId ? (
             <AutomationPane

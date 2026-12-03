@@ -1011,6 +1011,48 @@ it.each(["running", "queued", "proxy"] as const)("keeps composer permission chan
   } finally { await act(async () => root.unmount()); }
 });
 
+it("renders one archive status with working retry, dismiss and restore controls", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const thread = fakeThread({ definitionId: "codex", nativeSessionId: "archive-fixture" });
+  const failure = { id: thread.id, pending: false, error: "Archive failed in fixture" };
+  const chat = fakeChatApi({ threads: [thread], activeThreadId: thread.id, removal: failure });
+  const agents = fakeAgentApi();
+  const automations = fakeAutomationsApi();
+  const render = () => act(async () => root.render(<I18nProvider locale="zh-TW"><ChatView agents={agents} chat={chat}
+    automations={automations} onOpenSession={() => {}} /></I18nProvider>));
+  const status = () => allNodes(container).filter(node => node.attributes.class === "chat-archive-status");
+  const buttons = () => allNodes(status()[0]!).filter(node => node.tagName === "BUTTON");
+  const retryButtons = () => allNodes(container).filter(node => node.tagName === "BUTTON" && node.textContent === "重試封存");
+  try {
+    await render();
+    expect(retryButtons()).toHaveLength(1);
+    expect(status()[0]?.parentNode?.attributes.class).toBe("chat-main");
+    expect(status()[0]?.textContent).toContain(failure.error);
+    await act(async () => onClick(buttons()[0]!)());
+    expect(chat.removeThread).toHaveBeenCalledExactlyOnceWith(thread.id, null);
+
+    chat.removal = { ...failure, pending: true };
+    await render();
+    expect(buttons()).toHaveLength(2);
+    expect(buttons().every(button => "disabled" in button.attributes)).toBe(true);
+
+    chat.removal = failure;
+    await render();
+    await act(async () => onClick(buttons()[1]!)());
+    expect(chat.dismissRemovalError).toHaveBeenCalledOnce();
+    chat.removal = null;
+    await render();
+    expect(status()).toHaveLength(0);
+
+    chat.archivedReceipt = { title: thread.title, pending: false, error: null };
+    await render();
+    expect(buttons()).toHaveLength(1);
+    await act(async () => onClick(buttons()[0]!)());
+    expect(chat.undoArchive).toHaveBeenCalledOnce();
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("preserves IME, Shift+Enter and busy-turn queueing on the native textarea", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
