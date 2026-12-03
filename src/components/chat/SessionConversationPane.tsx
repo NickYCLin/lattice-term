@@ -104,8 +104,6 @@ export function SessionConversationPane({ session, agents, displayName, conversa
   const [artifact, setArtifact] = useState<string | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
   const [modelOpenRequest, setModelOpenRequest] = useState(0);
-  const pastingRef = useRef(false);
-  pastingRef.current = pasting;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
@@ -153,10 +151,8 @@ export function SessionConversationPane({ session, agents, displayName, conversa
   const canSend = hasContent && !blocked && !nativePending;
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (!canSend || pastingRef.current) return;
-    const submitted = draft;
-    const files = attachments;
-    pastingRef.current = true;
+    const { text: submitted, attachments: files, pasting: busy } = readDraft();
+    if (blocked || nativePending || busy || (!submitted.trim() && !files.length)) return;
     setPasting(true);
     setSendFailure(null);
     try {
@@ -171,7 +167,6 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     } catch (reason) {
       setSendFailure({ message: t("chat.attachment.failed", { detail: errorText(reason) }), historyBlocked: false });
     } finally {
-      pastingRef.current = false;
       setPasting(false);
     }
   }
@@ -203,12 +198,12 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     }
   }
   async function pasteAttachments(silent = false) {
-    if (pastingRef.current) return;
-    if (readDraft().attachments.length >= CHAT_ATTACHMENT_LIMIT) {
+    const currentDraft = readDraft();
+    if (currentDraft.pasting) return;
+    if (currentDraft.attachments.length >= CHAT_ATTACHMENT_LIMIT) {
       setNotice(t("chat.attachment.limit", { count: CHAT_ATTACHMENT_LIMIT }));
       return;
     }
-    pastingRef.current = true;
     setPasting(true);
     setNotice(null);
     try {
@@ -224,7 +219,6 @@ export function SessionConversationPane({ session, agents, displayName, conversa
     } catch (reason) {
       if (mounted.current && !silent) setNotice(t("chat.attachment.failed", { detail: errorText(reason) }));
     } finally {
-      pastingRef.current = false;
       setPasting(false);
     }
   }

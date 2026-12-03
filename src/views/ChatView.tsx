@@ -850,21 +850,17 @@ export function ThreadPane({
   const recentProjects = useMemo(() => [...chat.threads.filter(thread => !thread.remote).map(thread => ({ path:thread.workingDirectory, at:thread.updatedAt })),
     ...(projectHistory?.entries ?? []).map(entry => ({ path:entry.workingDirectory, at:entry.updatedAt*1000 }))], [chat.threads, projectHistory?.entries]);
   function changeDirectory(path: string) { if (settingsLocked) return; recordRecentProject(path); chat.updateThread(thread.id, { workingDirectory:path }); }
-  const { draft, setDraft, attachments, setAttachments, picks, setPicks,
+  const { draft, setDraft, attachments, setAttachments, setPicks,
     pasting: pastingImage, setPasting: setPastingImage, steering, setSteering,
     addAttachmentPaths, readDraft, sendFailure, setSendFailure } = useConversationDraft("thread", thread.id);
   const [notice, setNotice] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [repositoryBusy, setRepositoryBusy] = useState(false);
-  const pastingImageRef = useRef(false);
-  pastingImageRef.current = pastingImage;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const composerDropRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const steeringRef = useRef(false);
-  steeringRef.current = steering;
   useLayoutEffect(() => {
     if (draft.length || attachments.length || pastingImage || steering) desktopChatAccess.drafts.add(thread.id);
     else desktopChatAccess.drafts.delete(thread.id);
@@ -931,15 +927,13 @@ export function ThreadPane({
   const selectedOption = modelOptions.find((option) => accountModelKey(option) === accountModelKey(pickerValue));
   const activeProfileMissing = !directProxy && thread.accountProfileId !== null && activeProfile === null;
   const activeProfileSignedOut = !directProxy && selectedOption?.disabled === true;
-  const canSend =
+  const canSubmit =
     !removing && !thread.pendingOperation && !awaitingHistory &&
-    !steering &&
-    !pastingImage &&
     !activeProfileMissing &&
     !activeProfileSignedOut &&
     (!thread.provider || (findCliProxy(cliProxySettings, thread.proxyId) !== null && validCliProxyModel(thread.model))) &&
-    cliInstalled &&
-    (draft.trim() !== "" || attachments.length > 0);
+    cliInstalled;
+  const canSend = canSubmit && !steering && !pastingImage && (draft.trim() !== "" || attachments.length > 0);
   const assistant = directProxy ? "CLIProxyAPI" : cliLabel(thread.definitionId);
 
   useEffect(() => {
@@ -947,7 +941,7 @@ export function ThreadPane({
   }, [thread.id]);
 
   function addAttachments(paths: readonly string[]): boolean {
-    if (steeringRef.current) return false;
+    if (readDraft().steering) return false;
     const next = addAttachmentPaths(paths);
     if (!next) {
       if (mounted.current) setNotice(t("chat.attachment.limit", { count: CHAT_ATTACHMENT_LIMIT }));
@@ -957,11 +951,11 @@ export function ThreadPane({
   }
 
   async function pasteImage(silent = false) {
-    if (pastingImageRef.current || steeringRef.current) return;
-    if (readDraft().attachments.length >= CHAT_ATTACHMENT_LIMIT) {
+    const currentDraft = readDraft();
+    if (currentDraft.pasting || currentDraft.steering) return;
+    if (currentDraft.attachments.length >= CHAT_ATTACHMENT_LIMIT) {
       setNotice(t("chat.attachment.limit", { count: CHAT_ATTACHMENT_LIMIT })); return;
     }
-    pastingImageRef.current = true;
     setPastingImage(true);
     setNotice(null);
     try {
@@ -979,7 +973,6 @@ export function ThreadPane({
     } catch (reason) {
       if (mounted.current && !silent) setNotice(t("chat.attachment.failed", { detail: reason instanceof Error ? reason.message : String(reason) }));
     } finally {
-      pastingImageRef.current = false;
       setPastingImage(false);
     }
   }
@@ -1036,13 +1029,10 @@ export function ThreadPane({
 
   async function submit(event?: FormEvent, delivery?: "queue") {
     event?.preventDefault();
-    if (!canSend || steeringRef.current || pastingImageRef.current) return;
+    const { text: prompt, attachments: files, picks: selectedPicks, pasting: preparing, steering: steeringInput } = readDraft();
+    if (!canSubmit || preparing || steeringInput || (!prompt.trim() && !files.length)) return;
     if (delivery !== "queue" && preferChatSteer(thread)) { await steer(); return; }
-    const prompt = draft;
-    const files = attachments;
-    const selectedPicks = picks;
-    const mentions = mentionsInPrompt(prompt, picks);
-    pastingImageRef.current = true;
+    const mentions = mentionsInPrompt(prompt, selectedPicks);
     setPastingImage(true);
     try {
       setSendFailure(null);
@@ -1067,19 +1057,15 @@ export function ThreadPane({
       setSendFailure({ message, historyBlocked });
       if (historyBlocked && mounted.current) nativeRead?.refresh();
     } finally {
-      pastingImageRef.current = false;
       setPastingImage(false);
     }
   }
 
   async function steer() {
-    if (!canSend || steeringRef.current || pastingImageRef.current || !running || thread.definitionId !== "codex") return;
-    steeringRef.current = true;
+    const { text: submitted, attachments: files, picks: selectedPicks, pasting: preparing, steering: steeringInput } = readDraft();
+    if (!canSubmit || preparing || steeringInput || (!submitted.trim() && !files.length) || !running || thread.definitionId !== "codex") return;
     setSteering(true);
     setNotice(null);
-    const submitted = draft;
-    const files = attachments;
-    const selectedPicks = picks;
     try {
       const saved = await keepChatAttachmentPreviews(thread.id, files);
       await chat.steer(thread.id, submitted, saved, thread.runningTurnId ?? undefined, mentionsInPrompt(submitted, selectedPicks));
@@ -1090,7 +1076,6 @@ export function ThreadPane({
     } catch (reason) {
       setNotice(t("chat.steer.failed", { detail: reason instanceof Error ? reason.message : String(reason) }));
     } finally {
-      steeringRef.current = false;
       setSteering(false);
     }
   }

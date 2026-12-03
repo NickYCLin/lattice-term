@@ -757,6 +757,38 @@ it("keeps terminal attachment preparation errors with the draft across a remount
   }
 });
 
+it.each(["thread", "session"] as const)("sends the latest %s draft once before the next render", async kind => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const id = `live-composer-${kind}`;
+  const thread = fakeThread({ id });
+  const chat = fakeChatApi({ threads: [thread], activeThreadId: id });
+  const agents = fakeAgentApi({ catalog: [fakeDefinition()] });
+  sessionConversation.send.mockResolvedValue(true);
+  try {
+    await act(async () => root.render(<I18nProvider locale="en">{kind === "thread"
+      ? <ChatView agents={agents} chat={chat} automations={fakeAutomationsApi()} onOpenSession={() => {}} />
+      : <SessionConversationPane session={fakeSession({ sessionId: id, stateSource: "integration" })}
+        agents={agents} onOpenTerminal={() => {}} onSessionReplaced={() => {}} />}
+    </I18nProvider>));
+    const form = allNodes(container).find(node => node.tagName === "FORM")!;
+    const key = Object.keys(form).find(name => name.startsWith("__reactProps$"))!;
+    const submit = () => (form as unknown as Record<string, { onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>)[key]
+      .onSubmit({ preventDefault: vi.fn() });
+    await act(async () => {
+      inputProps(container).onChange({ target: { value: "Latest draft" } });
+      await Promise.all([submit(), submit()]);
+    });
+    const send = kind === "thread" ? vi.mocked(chat.send) : sessionConversation.send;
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][kind === "thread" ? 1 : 0]).toBe("Latest draft");
+    expect(inputProps(container).value).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    removeConversationDraft(kind, id);
+  }
+});
+
 it.each(["thread", "session"] as const)("waits for image previews in the %s composer and preserves later draft edits", async kind => {
   const container = installHostDom();
   vi.stubGlobal("__TAURI_INTERNALS__", {});
