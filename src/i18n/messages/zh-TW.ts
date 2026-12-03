@@ -41,6 +41,8 @@ export const zhTW = {
   "chat.turn.openElsewhere": "這段對話正在其他 Codex 應用程式中使用",
   "chat.turn.openElsewhere.body": "Codex 同一時間只允許一個應用程式寫入同一段對話。Codex Desktop 送出過訊息後，即使切到別的對話也可能持續占用。請重新開啟 Codex Desktop，再回到 LatticeTerm 送一次。若 LatticeTerm 工作階段頁的終端機正開著同一段對話，請先結束該工作階段。",
   "native.compaction": "內容壓縮事件",
+  "native.turnInterrupted": "回合已中斷",
+  "native.repeatedNotice": "{label}（{count} 次）",
   "nav.more": "更多",
   "nav.moreUnread": "更多，活動有 {count} 個未讀",
   "nav.remoteShort": "遠端助理",

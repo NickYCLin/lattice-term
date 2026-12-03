@@ -1,5 +1,6 @@
 import type { ChatItem, ToolMeta } from "./agentChat";
 import type { SessionConversationMessage } from "./useSessionConversation";
+import { nativeSystemNoticeKey, type NativeRecord } from "./nativeRecords";
 
 export interface CommandSummary { command: string; directory?: string }
 export interface Exploration { files: number; searches: number; directories: number }
@@ -226,9 +227,24 @@ function markCommentary<T>(rows: PresentationRow<T>[], role: (value: T) => "user
   }
   return rows;
 }
+function combineSystemNotices<T>(rows: PresentationRow<T>[], recordOf: (value: T) => NativeRecord | undefined) {
+  const combined: PresentationRow<T>[] = [];
+  let previousKey: ReturnType<typeof nativeSystemNoticeKey>;
+  for (const row of rows) {
+    const record = recordOf(row.value);
+    const key = record?.isError || record?.truncated ? undefined : nativeSystemNoticeKey(record);
+    const previous = combined[combined.length - 1];
+    if (key && key === previousKey && previous) previous.aliases.push(...row.aliases);
+    else combined.push(row);
+    previousKey = key;
+  }
+  return combined;
+}
+
 export function chatToolRows(items: readonly ChatItem[]): PresentationRow<ChatItem>[] {
-  return markCommentary(mergeCells(items.map(item => ({ id: item.id, aliases: [item.id], value: item,
+  const rows = markCommentary(mergeCells(items.map(item => ({ id: item.id, aliases: [item.id], value: item,
     ...(item.type === "tool" ? { tool: presentTool({ ...item, input: item.summary, aliases: [item.id] }) } : {}) })), item => item.type === "user"), item => item.type === "user" ? "user" : item.type === "text" ? "text" : "other", item => "text" in item ? item.text : "");
+  return combineSystemNotices(rows, item => item.type === "native" ? item.record : undefined);
 }
 export function sessionToolRows(messages: readonly SessionConversationMessage[]): PresentationRow<SessionConversationMessage>[] {
   const calls = new Map<string, number>(); const pairs = new Map<number, number[]>(); const consumed = new Set<number>();
@@ -249,7 +265,8 @@ export function sessionToolRows(messages: readonly SessionConversationMessage[])
         output: message.tool.kind === "result" ? message.text : results.length ? results.map(index => messages[index].text).join("\n\n") : message.record?.output ?? null,
         done: message.tool.kind === "result" || results.length > 0 || message.record?.output !== undefined, isError: Boolean(message.record?.isError || results.some(index=>messages[index].record?.isError)) }) } : {}) }];
   });
-  return markCommentary(mergeCells(rows, message => !message.tool && message.role === "user"), message => message.tool || (message.record && !["user", "assistant"].includes(message.record.kind)) ? "other" : message.role === "user" ? "user" : "text", message => message.text);
+  const presented = markCommentary(mergeCells(rows, message => !message.tool && message.role === "user"), message => message.tool || (message.record && !["user", "assistant"].includes(message.record.kind)) ? "other" : message.role === "user" ? "user" : "text", message => message.text);
+  return combineSystemNotices(presented, message => message.record);
 }
 export function toolHasProtectedContent(tool: ToolPresentation): boolean {
   return (!tool.commands.length && !tool.exploration) || tool.isError || !tool.done || Boolean(tool.images?.length) || /(?:^|\n)(?:@@ |\+\+\+ |--- )|<image\b|data:image\/|\.(?:png|jpe?g|webp|gif)\b|(?:apply_patch|request_approval|user_input|elicitation|question)/i.test(`${tool.name}\n${tool.input}\n${tool.output ?? ""}\n${tool.raw.map(raw => raw.output === null ? "" : readableToolOutput(raw.output)).join("\n")}`);

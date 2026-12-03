@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { nativeHistoryItems, type ChatItem } from "./agentChat";
 import { chatToolRows, commandExploration, parseToolCommands, readableToolOutput, sessionToolRows, toolHasProtectedContent } from "./toolPresentation";
 import type { SessionConversationMessage } from "./useSessionConversation";
+import type { NativeRecord } from "./nativeRecords";
+
+it("combines consecutive native interruptions across chat and session timelines", () => {
+  const event = (id: string, isError = false): NativeRecord => ({
+    id, turnId: null, kind: "system", text: "turn_aborted", isError, unreadable: false,
+  });
+  const input = [event("a"), event("b"), event("error", true), event("c")];
+  const messages = input.map((record): SessionConversationMessage => ({ role: "assistant", text: record.text, record }));
+  expect(sessionToolRows(messages).map(row => row.aliases)).toEqual([["0", "1"], ["2"], ["3"]]);
+  const items = input.map((record): ChatItem => ({ id: record.id, type: "native", record }));
+  expect(chatToolRows(items).map(row => row.aliases)).toEqual([["a", "b"], ["error"], ["c"]]);
+});
 
 function message(name: string | null, text: string, callId: string, kind: "call" | "result"): SessionConversationMessage {
   return { role: "assistant", text, tool: { name, callId, kind } };

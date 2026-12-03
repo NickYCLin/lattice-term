@@ -17,6 +17,7 @@ import { ChatImageConversationContext } from "../../app/chatImagePreview";
 import {
   maskNativeText,
   maskNativeValue,
+  nativeSystemNoticeKey,
   type NativeRecord,
   type NativeRecordPage,
   type NativeRecordScope,
@@ -119,6 +120,15 @@ export function NativeRecordView(props: Parameters<typeof NativeRecordContent>[0
   // Previously imported mirrors may still contain this lifecycle-only row.
   // Preserve stored history; only suppress the obsolete non-error card.
   if (props.item.kind === "system" && props.item.text === "task_complete" && !props.item.isError) return null;
+  const notice = nativeSystemNoticeKey(props.item);
+  if (notice) {
+    const count = props.eventCount ?? 1;
+    const label = t(notice);
+    return <p className="chat-notice" role={props.item.isError ? "alert" : undefined}>
+      {count > 1 ? t("native.repeatedNotice", { label, count }) : label}
+      {props.item.truncated && <> · {t("native.recordTruncated")}</>}
+    </p>;
+  }
   return <div>{props.item.truncated && <p role="status">{t("native.recordTruncated")}</p>}<NativeRecordContent {...props} /></div>;
 }
 function NativeRecordContent({
@@ -133,6 +143,7 @@ function NativeRecordContent({
   directory: string;
   agentId?: string | null;
   forceOpen?: boolean;
+  eventCount?: number;
 }) {
   item = maskNativeValue(item);
   const { t } = useI18n();
@@ -199,9 +210,9 @@ function NativeRecordContent({
     return (
       <details
         className={`chat-card${item.isError ? " is-error" : ""}`}
-        open={item.isError}
+        open={item.isError || forceOpen}
       >
-        <summary>{t(item.text === "context_compacted" || item.text === "compacted" ? "native.compaction" : "native.system")}</summary>
+        <summary>{t("native.system")}</summary>
         <div role={item.isError ? "alert" : undefined}>
           <ChatMarkdown source={item.text} />
         </div>
@@ -364,6 +375,7 @@ export function NativeHistoryReader({
             ) : row.value.record ? (
               <NativeRecordView
                 item={row.value.record}
+                eventCount={row.aliases.length}
                 threadId={threadId}
                 directory={directory}
                 agentId={agentId}

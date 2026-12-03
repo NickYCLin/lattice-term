@@ -330,7 +330,7 @@ export function SessionConversationPane({ session, agents, displayName, conversa
           const message = row.value, index = Number(row.aliases[0]);
           const hit = match !== undefined && row.aliases.includes(String(match));
           const node = message.record && !["user","assistant","tool"].includes(message.record.kind)
-            ? <div data-session-message={hit ? match : index} className={hit ? "chat-search__match" : undefined}><NativeRecordView item={message.record} threadId={session.sessionId} directory={session.workingDirectory} forceOpen={hit} /></div> : message.tool
+            ? <div data-session-message={hit ? match : index} className={hit ? "chat-search__match" : undefined}><NativeRecordView item={message.record} eventCount={row.aliases.length} threadId={session.sessionId} directory={session.workingDirectory} forceOpen={hit} /></div> : message.tool
             ? <div data-session-message={hit ? match : index} className={hit ? "chat-search__match" : undefined}>
               {row.tool ? <ReadableToolCard tool={row.tool} forceOpen={hit} directory={session.workingDirectory} threadId={session.sessionId} />
                 : <SessionToolCard message={message} forceOpen={hit} onOpenFile={setArtifact} />}</div>

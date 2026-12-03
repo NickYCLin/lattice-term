@@ -1359,7 +1359,7 @@ export function ThreadPane({
                 node: <div key={item.id} data-chat-item={row.aliases.includes(matchedItem ?? "") ? matchedItem : item.id} className={row.aliases.includes(matchedItem ?? "") ? "chat-search__match" : undefined}><ChatItemView
               key={item.id}
               item={item}
-              presentation={row.tool} forceOpen={row.aliases.includes(matchedItem ?? "")}
+              presentation={row.tool} eventCount={row.aliases.length} forceOpen={row.aliases.includes(matchedItem ?? "")}
               assistant={cliLabel(item.type !== "user" && item.type !== "notice" && item.type !== "turnEnd" && item.type !== "delegation"
                 ? item.assistantDefinitionId ?? thread.definitionId
                 : thread.definitionId)}
@@ -1595,6 +1595,7 @@ export function ThreadPane({
 function ChatItemView({
   item,
   presentation,
+  eventCount,
   forceOpen,
   assistant,
   streaming,
@@ -1609,6 +1610,7 @@ function ChatItemView({
 }: {
   item: ChatItem;
   presentation?: ToolPresentation;
+  eventCount?: number;
   forceOpen?: boolean;
   assistant: string;
   streaming: boolean;
@@ -1638,7 +1640,7 @@ function ChatItemView({
     <button type="button" className="chat-msg__branch" onClick={onBranch} aria-label={t("chat.branch")} title={t("chat.branch")}><DuplicateIcon size={13} /></button>
   )}</span>;
   switch (item.type) {
-    case "native": return <NativeRecordView item={item.record} threadId={threadId ?? ""} directory={workingDirectory} forceOpen={forceOpen} />;
+    case "native": return <NativeRecordView item={item.record} eventCount={eventCount} threadId={threadId ?? ""} directory={workingDirectory} forceOpen={forceOpen} />;
     case "user": {
       const sent = splitSessionAttachments(item.text);
       const files = item.attachments?.length ? item.attachments : mergeAttachmentPaths([], sent.paths) ?? [];

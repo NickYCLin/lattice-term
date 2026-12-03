@@ -354,10 +354,11 @@ it.each([
   </I18nProvider>);
   for (const text of ["context_compacted", "compacted"]) {
     const html = render(record("system", { text }));
-    expect(html).toContain(`<summary>${compaction}</summary>`);
+    expect(html).toContain(compaction);
+    expect(html).not.toContain(text);
     expect(html).not.toContain(`<summary>${system}</summary>`);
   }
-  for (const text of ["turn_aborted", "synthetic read error"]) {
+  for (const text of ["synthetic read error"]) {
     const html = render(record("system", { text, isError: true }));
     expect(html).toContain(`<summary>${system}</summary>`);
     expect(html).not.toContain(compaction);
@@ -370,6 +371,15 @@ it.each([
   }
 });
 
+it("explains repeated turn interruptions without showing the raw event code", () => {
+  const html = renderToStaticMarkup(<I18nProvider locale="zh-TW">
+    <NativeRecordView item={record("system", { text: "turn_aborted" })} eventCount={12}
+      threadId="synthetic-owner" directory="/synthetic" />
+  </I18nProvider>);
+  expect(html).toContain("回合已中斷（12 次）");
+  expect(html).not.toContain("turn_aborted");
+  expect(html).not.toContain("系統事件");
+});
 
 it("hides old imported completion boundaries without hiding messages or errors", () => {
   const render = (item: NativeRecord) => renderToStaticMarkup(<I18nProvider locale="zh-TW">

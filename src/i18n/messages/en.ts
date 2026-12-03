@@ -44,6 +44,8 @@ export const en: Messages = {
   "chat.turn.openElsewhere": "This conversation is in use in another Codex app",
   "chat.turn.openElsewhere.body": "Codex allows only one app to write to a conversation at a time. After Codex Desktop sends a message, it may keep the conversation locked even when you switch to another conversation. Restart Codex Desktop, then return to LatticeTerm and send again. If the same conversation is open in a terminal on LatticeTerm’s Sessions page, end that session first.",
   "native.compaction": "Context compaction event",
+  "native.turnInterrupted": "Turn interrupted",
+  "native.repeatedNotice": "{label} ({count} occurrences)",
   "nav.more": "More",
   "nav.moreUnread": "More, {count} unread activities",
   "nav.remoteShort": "Remote",

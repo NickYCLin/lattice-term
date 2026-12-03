@@ -23,6 +23,13 @@ export interface NativeRecord {
   unreadable: boolean;
   truncated?: boolean;
 }
+
+export function nativeSystemNoticeKey(record?: NativeRecord) {
+  if (record?.kind !== "system") return undefined;
+  if (record.text === "turn_aborted") return "native.turnInterrupted";
+  if (record.text === "context_compacted" || record.text === "compacted") return "native.compaction";
+  return undefined;
+}
 export interface NativeHistoryCursor {
   before: number;
   after?: number;
