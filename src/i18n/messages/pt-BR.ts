@@ -1484,7 +1484,7 @@ export const messages: Messages = {
   "chat.sources": "{count} fontes",
   "chat.tool.running": "Em execução",
   "chat.tool.failed": "Falhou",
-  "chat.turn.done": "Concluído",
+  "chat.turn.done": "Turno concluído",
   "chat.turn.duration": "{seconds} s",
   "chat.turn.tokens": "In {input} · fora {output}",
   "chat.turn.cost": "US${cost}",

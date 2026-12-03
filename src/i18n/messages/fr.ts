@@ -1484,7 +1484,7 @@ export const messages: Messages = {
   "chat.sources": "{count} sources",
   "chat.tool.running": "En cours",
   "chat.tool.failed": "Échec",
-  "chat.turn.done": "Terminé",
+  "chat.turn.done": "Tour terminé",
   "chat.turn.duration": "{seconds} s",
   "chat.turn.tokens": "Dans {input} · out {output}",
   "chat.turn.cost": "États-Unis d ' Amérique{cost}",

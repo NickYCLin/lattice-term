@@ -1484,7 +1484,7 @@ export const messages: Messages = {
   "chat.sources": "출처 {count}개",
   "chat.tool.running": "실행 중",
   "chat.tool.failed": "실패",
-  "chat.turn.done": "완료",
+  "chat.turn.done": "턴 완료",
   "chat.turn.duration": "{seconds}초",
   "chat.turn.tokens": "in {input} · 밖으로 {output}",
   "chat.turn.cost": "US${cost}",

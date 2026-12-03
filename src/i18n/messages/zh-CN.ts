@@ -1519,7 +1519,7 @@ export const messages: Messages = {
   "chat.sources": "来源 {count} 个",
   "chat.tool.running": "运行中",
   "chat.tool.failed": "失败",
-  "chat.turn.done": "完成",
+  "chat.turn.done": "回合已完成",
   "chat.turn.duration": "{seconds} 秒",
   "chat.turn.tokens": "输入 {input} · 输出 {output}",
   "chat.turn.cost": "US${cost}",
