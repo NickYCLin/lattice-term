@@ -3,6 +3,12 @@ import type { ReactNode } from "react";
 import { AgentIcon } from "../icons";
 import { useI18n } from "../../i18n/context";
 import type { ConversationLabels } from "../../app/conversationLabels";
+import type { SessionSidebarStatus } from "../../app/sessionStatus";
+
+export function ConversationActivity({ state, label }: { state: SessionSidebarStatus | "unread"; label?: string }) {
+  return <span className={`chat-activity-mark is-${state}`} role={label ? "img" : undefined}
+    aria-label={label} aria-hidden={label ? undefined : true} title={label} />;
+}
 
 export function ConversationMetadata({ labels, compact = false, at }: { labels: ConversationLabels; compact?: boolean; at?: number }) {
   const { t } = useI18n();

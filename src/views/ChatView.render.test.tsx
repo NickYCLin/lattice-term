@@ -65,6 +65,21 @@ describe("ChatView", () => {
     expect(html).not.toMatch(/chat-goal[^"]*is-compact/);
     expect(html).toContain('class="chat-goal is-complete"');
   });
+  it("uses the same working mark for chat, terminal sessions and schedules", () => {
+    const running = fakeThread({ id: "running", runningTurnId: "run" });
+    const unread = fakeThread({ id: "unread", unread: true });
+    const agents = fakeAgentApi({ sessions: [fakeSession({ state: "working", closedReason: null })] });
+    const html = render(fakeChatApi({ threads: [running, unread], activeThreadId: running.id }), agents);
+    expect(html.match(/chat-activity-mark is-working/g)).toHaveLength(2);
+    expect(html.match(/chat-activity-mark is-unread/g)).toHaveLength(1);
+
+    const schedule = createAutomation(emptyAutomationDraft({ name: "Test schedule", instructions: "Check status", workingDirectory: "/synthetic" }), "fixture");
+    schedule.runs = [{ runId: "run", threadId: running.id, startedAt: 1, finishedAt: null, outcome: "running", error: null }];
+    const scheduledHtml = renderToStaticMarkup(<I18nProvider locale="zh-TW"><ChatView mode="automations"
+      agents={agents} chat={fakeChatApi()} automations={fakeAutomationsApi({ automations: [schedule] })}
+      onOpenSession={() => {}} /></I18nProvider>);
+    expect(scheduledHtml).toContain("chat-activity-mark is-working");
+  });
 
   it("shows the first existing schedule on entry and reserves the empty state for an empty list", () => {
     const automation = createAutomation(emptyAutomationDraft({ name: "每日合成巡檢", instructions: "檢查合成資料", workingDirectory: "/synthetic" }), "fixture");
@@ -287,7 +302,7 @@ describe("ChatView", () => {
     expect(view("needsAttention")).toContain("助理可能在等你確認或輸入");
     const idle = view("idle");
     expect(idle).toContain("閒置中");
-    expect(idle).not.toContain("session-chat__spinner");
+    expect(idle).not.toContain("chat-activity-mark is-working");
   });
 
   it("lists every CLI conversation directly, without a separate history panel", () => {

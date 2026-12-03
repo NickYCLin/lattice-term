@@ -23,7 +23,7 @@ import { useFileDrop } from "../../app/fileDrop";
 import { spokenSessionReply } from "../../app/sessionVoice";
 import { ConversationComposerFrame, ComposerAttachments } from "./ConversationComposer";
 import { ComposerVoiceControls } from "./ComposerVoiceControls";
-import { ConversationIdentity, ConversationMessage } from "./ConversationPresentation";
+import { ConversationActivity, ConversationIdentity, ConversationMessage } from "./ConversationPresentation";
 import { useSessionConversation } from "../../app/useSessionConversation";
 import { useSessionPromptQueue } from "../../app/useSessionPromptQueue";
 import { SessionPromptQueue } from "./SessionPromptQueue";
@@ -36,7 +36,7 @@ import type { AgentApi, AgentLifecycle, AgentSessionSummary } from "../../app/us
 import { useI18n } from "../../i18n/context";
 import type { MessageKey } from "../../i18n/messages/zh-TW";
 import {
-  AlertIcon, CheckIcon, CloseIcon, FileIcon, ImageFileIcon, RefreshIcon, ShieldIcon, TerminalIcon,
+  AlertIcon, CheckIcon, CloseIcon, FileIcon, ImageFileIcon, ShieldIcon, TerminalIcon,
 } from "../icons";
 import { readStoredPreferences } from "../../app/preferences";
 import { shouldSubmitChatInput } from "../../app/chatInputPreferences";
@@ -364,11 +364,9 @@ export function SessionConversationPane({ session, agents, displayName, conversa
           </ConversationMessage>;
         })}
         <SessionPromptQueue sessionId={session.sessionId} queue={queue} />
-        {(working || nativePending) && (
+        {(working || nativePending) && !conversation.approval && !attention && (
           <p className="session-chat__activity" role="status">
-            <span className="session-chat__spinner" aria-hidden="true">
-              <RefreshIcon size={16} pulse={nativePending ? "pending" : "working"} pulseOnMount />
-            </span>
+            <ConversationActivity state="working" />
             {nativePending ? t("sessionChat.nativePending") : session.queuedPrompts > 0
               ? t("sessionChat.workingQueued", { count: session.queuedPrompts })
               : t("sessionChat.working")}

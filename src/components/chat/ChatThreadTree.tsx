@@ -24,7 +24,7 @@ import {
 import { useI18n } from "../../i18n/context";
 import { ConfirmDialog } from "../overlays/ConfirmDialog";
 import { ArchiveFileIcon, ChevronRightIcon, EditIcon, FolderIcon, PlusIcon, TrashIcon } from "../icons";
-import { ConversationListIdentity, ConversationMetadata } from "./ConversationPresentation";
+import { ConversationActivity, ConversationListIdentity, ConversationMetadata } from "./ConversationPresentation";
 
 const DRAG_THRESHOLD_PX = 6;
 
@@ -370,7 +370,10 @@ export function ChatThreadTree({
                 <ConversationListIdentity title={row.session.label}>
                   {row.session.metadata ? <ConversationMetadata compact at={row.session.updatedAt} labels={row.session.metadata} /> : row.session.detail ?? t("terminal.title")}
                 </ConversationListIdentity>
-                <span className="chat-session__status" aria-hidden="true" />
+                <ConversationActivity state={row.session.status} label={
+                  row.session.status === "working" ? t("chat.running")
+                    : row.session.status === "attention" ? t("terminal.projects.status.attention") : undefined
+                } />
               </div>
               {onRenameSession && <span className="chat-tree__actions"><button type="button" className="chat-tree__action"
                 aria-label={`${t("chat.rename")}：${row.session.label}`} title={t("chat.rename")}

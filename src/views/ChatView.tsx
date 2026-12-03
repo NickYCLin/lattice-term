@@ -38,7 +38,8 @@ import type { LocalConversation } from "../app/localConversationSessions";
 import { useFileDrop } from "../app/fileDrop";
 import { SessionConversationPane } from "../components/chat/SessionConversationPane";
 import { QueuedPromptEditor } from "../components/chat/QueuedPromptEditor";
-import { ConversationIdentity, ConversationListIdentity, ConversationMessage, ConversationMetadata } from "../components/chat/ConversationPresentation";
+import { ConversationActivity, ConversationIdentity, ConversationListIdentity, ConversationMessage, ConversationMetadata } from "../components/chat/ConversationPresentation";
+import { isAutomationRunning } from "../app/agentAutomations";
 import { ConversationInfo } from "../components/chat/ConversationInfo";
 import { useChatScroll } from "../app/useChatScroll";
 import { conversationLabels } from "../app/conversationLabels";
@@ -168,6 +169,11 @@ function directoryName(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, "");
   const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return index === -1 ? trimmed : trimmed.slice(index + 1);
+}
+
+function awaitingTurnApproval(thread: ChatThread): boolean {
+  return thread.runningTurnId !== null && thread.items.some(item =>
+    item.type === "approval" && item.decision === "pending" && item.id.startsWith(`${thread.runningTurnId}:`));
 }
 
 export function ChatView({
@@ -587,10 +593,12 @@ export function ChatView({
                         endpoint: thread.provider ? (() => { const proxy = proxies.find(entry => entry.id === thread.proxyId); return proxy ? cliProxyLabel(proxy) : "CLIProxyAPI"; })() : null,
                         account: accountProfiles.find(entry => entry.id === thread.accountProfileId)?.name })} />
                   </ConversationListIdentity>
-                  {thread.runningTurnId ? (
-                    <span className="chat-thread__dot" aria-label={t("chat.running")} />
+                  {awaitingTurnApproval(thread) ? (
+                    <ConversationActivity state="attention" label={t("chat.goal.activity.attention")} />
+                  ) : thread.runningTurnId ? (
+                    <ConversationActivity state="working" label={t("chat.running")} />
                   ) : thread.unread ? (
-                    <span className="chat-thread__dot chat-thread__dot--unread" aria-label={t("automation.unread.one")} />
+                    <ConversationActivity state="unread" label={t("automation.unread.one")} />
                   ) : null}
                 </div>
               )}
@@ -657,8 +665,8 @@ export function ChatView({
                         : t("automation.paused")}
                     </span>
                   </span>
-                  {automation.runs[0]?.outcome === "running" && (
-                    <span className="chat-thread__dot" aria-label={t("automation.running")} />
+                  {isAutomationRunning(automation) && (
+                    <ConversationActivity state="working" label={t("automation.running")} />
                   )}
                 </button>
               </li>
@@ -1316,8 +1324,7 @@ export function ThreadPane({
 
       {latestPlan?.type === "plan" && <PlanProgress compact steps={latestPlan.steps} explanation={latestPlan.explanation} />}
       {latestGoal?.type === "goal" && <GoalProgress goal={latestGoal.goal} compact activity={
-        !running ? "idle" : thread.items.some(item => item.type === "approval" && item.decision === "pending"
-          && item.id.startsWith(`${thread.runningTurnId}:`)) ? "attention" : "running"
+        !running ? "idle" : awaitingTurnApproval(thread) ? "attention" : "running"
       } />}
       {statusOpen && <ChatStatus model={thread.model} directory={thread.workingDirectory} context={runtimeStatus?.contextUsage} rateLimits={runtimeStatus?.rateLimits}
         state={t(running ? "agents.state.working" : "agents.state.idle")} onClose={() => setStatusOpen(false)} />}
@@ -1392,7 +1399,7 @@ export function ThreadPane({
           {running && thread.items[thread.items.length - 1]?.type === "user" && (
             <div className="chat-msg chat-msg--assistant">
               <div className="chat-msg__body">
-                <p className="chat-notice chat-cursor">{t("chat.running")}</p>
+                <p className="session-chat__activity" role="status"><ConversationActivity state="working" />{t("chat.running")}</p>
               </div>
             </div>
           )}

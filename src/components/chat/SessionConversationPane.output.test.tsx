@@ -43,7 +43,7 @@ describe("session chat output disclosure", () => {
     const html = render("done", "codex", { stateSource: "integration" });
     expect(html).not.toContain("原生指令待確認</span>");
     expect(html).toContain("原生指令仍待確認完成");
-    expect(html).toContain("session-chat__spinner");
+    expect(html).toContain("chat-activity-mark is-working");
     expect(html).not.toContain("訊息已送出");
     expect(html).not.toContain("任務完成");
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
@@ -130,7 +130,7 @@ describe("session chat output disclosure", () => {
       const html = render(state);
       expect(html).toContain("已完成記憶交接修正");
       expect(html).not.toContain("session-chat__output");
-      expect(html.includes("session-chat__spinner")).toBe(state === "working");
+      expect(html.includes("chat-activity-mark is-working")).toBe(state === "working");
     }
   });
 
