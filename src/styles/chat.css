@@ -127,19 +127,12 @@
 }
 
 .chat-activity-mark {
+  display: inline-block;
   width: 0.65rem;
   height: 0.65rem;
   flex: none;
   border-radius: 50%;
   background: var(--text-faint);
-}
-
-.chat-activity-mark.is-working {
-  box-sizing: border-box;
-  border: 2px solid var(--accent);
-  border-top-color: transparent;
-  background: transparent;
-  animation: session-chat-spin 0.8s linear infinite;
 }
 
 .chat-activity-mark.is-attention {
@@ -2562,21 +2555,6 @@ button.chat-diff__line.is-commentable:focus-visible {
   line-height: 1.5;
 }
 
-.session-chat__state.is-working {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.session-chat__state.is-working::before {
-  content: "";
-  width: 0.65rem;
-  height: 0.65rem;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: session-chat-spin 0.8s linear infinite;
-}
-
 .session-chat__state.is-needsAttention {
   border-color: var(--warn);
   color: var(--warn);
@@ -2603,18 +2581,7 @@ button.chat-diff__line.is-commentable:focus-visible {
   color: var(--text);
 }
 
-@keyframes session-chat-spin {
-  to { transform: rotate(360deg); }
-}
-
 .session-chat__diagnostic { overflow-wrap: anywhere; color: var(--warn); }
-
-@media (prefers-reduced-motion: reduce) {
-  .session-chat__state.is-working::before,
-  .chat-activity-mark.is-working {
-    animation: none;
-  }
-}
 
 .chat-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
 .chat-markdown ul { list-style-type: disc; }

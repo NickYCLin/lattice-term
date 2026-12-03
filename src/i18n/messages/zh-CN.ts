@@ -812,7 +812,7 @@ export const messages: Messages = {
   "terminal.projects.status.done": "完成",
   "terminal.projects.status.ended": "已结束",
   "terminal.projects.statusGuide": "工作阶段状态说明",
-  "terminal.projects.statusGuideWorking": "跳动圆点：处理中",
+  "terminal.projects.statusGuideWorking": "执行中",
   "terminal.projects.statusGuideAttention": "菱形：需要回复",
   "terminal.projects.statusGuideIdle": "空心圆：闲置",
   "terminal.projects.statusGuideDone": "勾号：已完成",

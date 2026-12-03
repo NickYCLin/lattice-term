@@ -2376,32 +2376,6 @@
   color: var(--text-muted);
 }
 
-@keyframes session-status-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 12%, transparent);
-  }
-  50% {
-    opacity: 1;
-    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 20%, transparent);
-  }
-}
-
-.session-tree__status.status-working > span,
-.session-projects__status-guide .status-working,
-.cli-switch__status.status-working {
-  animation: session-status-pulse 1.8s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .session-tree__status.status-working > span,
-  :root:not([data-motion="full"]) .session-projects__status-guide .status-working,
-  :root:not([data-motion="full"]) .cli-switch__status.status-working {
-    animation: none;
-  }
-}
-
 .session-tree__root-drop {
   display: none;
   margin: var(--space-2);

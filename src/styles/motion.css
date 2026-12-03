@@ -1,4 +1,22 @@
 /* Short feedback at interaction boundaries; no animation on terminal output. */
+.chat-activity-mark.is-working,
+.session-tree__status.status-working > span,
+.session-projects__status-guide .status-working,
+.cli-switch__status.status-working {
+  box-sizing: border-box;
+  width: 0.65rem;
+  height: 0.65rem;
+  border: 2px solid var(--accent);
+  border-top-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  animation: activity-spin 0.8s linear infinite;
+}
+
+@keyframes activity-spin {
+  to { transform: rotate(360deg); }
+}
+
 .app,
 .glass,
 .chat-view,

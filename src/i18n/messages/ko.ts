@@ -788,7 +788,7 @@ export const messages: Messages = {
   "terminal.projects.status.done": "완료",
   "terminal.projects.status.ended": "종료됨",
   "terminal.projects.statusGuide": "세션 상태 안내",
-  "terminal.projects.statusGuideWorking": "깜박이는 점: 작업 중",
+  "terminal.projects.statusGuideWorking": "작업 중",
   "terminal.projects.statusGuideAttention": "Diamond: 주의해야",
   "terminal.projects.statusGuideIdle": "빈 원: 유휴 상태",
   "terminal.projects.statusGuideDone": "체크 표시: 완료",

@@ -1360,7 +1360,7 @@ export const en: Messages = {
   "terminal.projects.status.done": "Done",
   "terminal.projects.status.ended": "Ended",
   "terminal.projects.statusGuide": "Session status guide",
-  "terminal.projects.statusGuideWorking": "Pulsing dot: Working",
+  "terminal.projects.statusGuideWorking": "Working",
   "terminal.projects.statusGuideAttention": "Diamond: Needs attention",
   "terminal.projects.statusGuideIdle": "Hollow circle: Idle",
   "terminal.projects.statusGuideDone": "Check: Done",

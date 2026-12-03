@@ -788,7 +788,7 @@ export const messages: Messages = {
   "terminal.projects.status.done": "Fertig",
   "terminal.projects.status.ended": "Beendet",
   "terminal.projects.statusGuide": "Leitfaden für den Status der Sitzung",
-  "terminal.projects.statusGuideWorking": "Pulspunkt: Arbeiten",
+  "terminal.projects.statusGuideWorking": "In Arbeit",
   "terminal.projects.statusGuideAttention": "Diamant: braucht Aufmerksamkeit",
   "terminal.projects.statusGuideIdle": "Hohlkreis: Idle",
   "terminal.projects.statusGuideDone": "Prüfung: Fertig",

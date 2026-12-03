@@ -1334,7 +1334,7 @@ export const zhTW = {
   "terminal.projects.status.done": "完成",
   "terminal.projects.status.ended": "已結束",
   "terminal.projects.statusGuide": "工作階段狀態說明",
-  "terminal.projects.statusGuideWorking": "跳動圓點：處理中",
+  "terminal.projects.statusGuideWorking": "執行中",
   "terminal.projects.statusGuideAttention": "菱形：需要回覆",
   "terminal.projects.statusGuideIdle": "空心圓：閒置",
   "terminal.projects.statusGuideDone": "勾號：已完成",

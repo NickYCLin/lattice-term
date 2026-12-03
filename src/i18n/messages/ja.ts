@@ -792,7 +792,7 @@ export const messages: Messages = {
   "terminal.projects.status.done": "完了",
   "terminal.projects.status.ended": "終了",
   "terminal.projects.statusGuide": "セッションステータスガイド",
-  "terminal.projects.statusGuideWorking": "点滅する点：作業中",
+  "terminal.projects.statusGuideWorking": "作業中",
   "terminal.projects.statusGuideAttention": "ダイヤモンド: 注意が必要",
   "terminal.projects.statusGuideIdle": "白抜きの円：待機中",
   "terminal.projects.statusGuideDone": "チェックマーク：完了",
