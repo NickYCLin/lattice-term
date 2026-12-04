@@ -168,6 +168,7 @@ export function fakeChatApi(overrides: Partial<AgentChatApi> = {}): AgentChatApi
     pendingRemovals: new Set(),
     dismissRemovalError: vi.fn(),
     archivedReceipt: null,
+    dismissArchivedReceipt: vi.fn(),
     undoArchive: vi.fn().mockResolvedValue(undefined),
     nativeRead: null,
     historyReady: nativeRead ? nativeRead.ready : true,

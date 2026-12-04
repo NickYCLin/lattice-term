@@ -187,6 +187,8 @@ it.each(["succeeds", "fails"] as const)("preserves archive recovery when an earl
     expect(chat.getThread(id)).toBeUndefined();
     expect(values.get("latticeterm.nativeConversationDismissed.v1") ?? "").not.toContain("synthetic-only");
     expect(chat.archivedReceipt).not.toBeNull();
+    await act(async () => chat.dismissArchivedReceipt());
+    expect(chat.archivedReceipt).toBeNull();
     await act(async () => chat.undoArchive());
     expect(chat.getThread(id)).toBeUndefined();
     expect(chat.archivedReceipt?.error).toContain("Synthetic restore unavailable");

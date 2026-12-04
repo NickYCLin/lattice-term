@@ -131,6 +131,7 @@ export interface AgentChatApi {
   pendingRemovals: ReadonlySet<string>;
   dismissRemovalError: () => void;
   archivedReceipt: { title: string; pending: boolean; error: string | null } | null;
+  dismissArchivedReceipt: () => void;
   undoArchive: () => Promise<void>;
   nativeRead: ChatNativeRead | null;
   getNativeRead: (id: string) => ChatNativeRead | null;
@@ -322,6 +323,9 @@ export function useAgentChat(
     setRemovalErrors(current => current.filter(entry => entry.id !== removal.id || entry.pending));
   }, [removal]);
   const [archivedReceipt, setArchivedReceipt] = useState<AgentChatApi["archivedReceipt"]>(null);
+  const dismissArchivedReceipt = useCallback(() => {
+    setArchivedReceipt(current => current === archivedReceipt ? null : current);
+  }, [archivedReceipt]);
   const archivedThread = useRef<{ thread: ChatThread; profile: string | null } | null>(null);
   const restoringArchive = useRef(false);
   const completionTracker = useRef(new ChatCompletionTracker());
@@ -1344,6 +1348,7 @@ export function useAgentChat(
       pendingRemovals,
       dismissRemovalError,
       archivedReceipt,
+      dismissArchivedReceipt,
       undoArchive,
       threads,
       nativeRead,
@@ -1394,6 +1399,7 @@ export function useAgentChat(
       pendingRemovals,
       dismissRemovalError,
       archivedReceipt,
+      dismissArchivedReceipt,
       undoArchive,
       nativeRead,
       getNativeRead,

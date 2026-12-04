@@ -1050,6 +1050,31 @@ it("renders one archive status with working retry, dismiss and restore controls"
     expect(buttons()).toHaveLength(1);
     await act(async () => onClick(buttons()[0]!)());
     expect(chat.undoArchive).toHaveBeenCalledOnce();
+
+    chat.archivedReceipt = { ...chat.archivedReceipt, pending: true };
+    await render();
+    await act(async () => { vi.advanceTimersByTime(8000); });
+    expect(chat.dismissArchivedReceipt).not.toHaveBeenCalled();
+
+    chat.archivedReceipt = { ...chat.archivedReceipt, pending: false, error: "Could not restore" };
+    await render();
+    await act(async () => { vi.advanceTimersByTime(8000); });
+    expect(status()[0]?.textContent).toContain("Could not restore");
+    expect(chat.dismissArchivedReceipt).not.toHaveBeenCalled();
+
+    chat.archivedReceipt = { ...chat.archivedReceipt, error: null };
+    await render();
+    const button = buttons()[0]!;
+    const key = Object.keys(button).find(name => name.startsWith("__reactProps$"))!;
+    const { onFocus, onBlur } = (button as unknown as Record<string, { onFocus: () => void; onBlur: () => void }>)[key];
+    await act(async () => onFocus());
+    await act(async () => { vi.advanceTimersByTime(8000); });
+    expect(chat.dismissArchivedReceipt).not.toHaveBeenCalled();
+    await act(async () => onBlur());
+    await act(async () => { vi.advanceTimersByTime(7999); });
+    expect(chat.dismissArchivedReceipt).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(chat.dismissArchivedReceipt).toHaveBeenCalledOnce();
   } finally { await act(async () => root.unmount()); }
 });
 
