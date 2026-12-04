@@ -53,6 +53,7 @@ impl PromptScreen {
         self.saw_output = true;
         self.pending.extend_from_slice(bytes);
         let end = crate::agent_daemon::mcp::complete_terminal_prefix(&self.pending);
+        let mut parsed = 0;
         for control in crate::agent_daemon::mcp::terminal_controls(&self.pending[..end]) {
             if control.starts_with(b"\x1b]7501;") {
                 let report = codex_report(control);
@@ -62,6 +63,16 @@ impl PromptScreen {
             }
             match control {
                 b"\x1b[2J" | b"\x1bc" => self.awaiting_clear = false,
+                b"\x1b[J" | b"\x1b[0J" if self.awaiting_clear => {
+                    // Codex redraws from home with erase-to-end after a resize.
+                    // Elsewhere on the screen, this erase leaves stale rows above it.
+                    let offset = control.as_ptr().addr() - self.pending.as_ptr().addr();
+                    self.parser.process(&self.pending[parsed..offset]);
+                    parsed = offset;
+                    if self.parser.screen().cursor_position() == (0, 0) {
+                        self.awaiting_clear = false;
+                    }
+                }
                 b"\x1b[?2026h" => self.synchronized = true,
                 b"\x1b[?2026l" => self.synchronized = false,
                 _ if control.starts_with(b"\x1b[?")
@@ -97,7 +108,7 @@ impl PromptScreen {
         if std::str::from_utf8(&self.pending[..end]).is_err() {
             self.invalid = true;
         }
-        self.parser.process(&self.pending[..end]);
+        self.parser.process(&self.pending[parsed..end]);
         let screen = self.parser.screen();
         if screen.hide_cursor() {
             let content = screen.contents();
@@ -797,6 +808,26 @@ mod tests {
                 "{status:?}"
             );
         }
+    }
+
+    #[test]
+    fn accepts_codex_home_redraw_after_resize_but_rejects_partial_erase() {
+        let mut s = screen("› ");
+        s.resize(24, 100);
+        s.feed("\x1b[2;1H\x1b[J\x1b[1;1H› ".as_bytes(), Instant::now());
+        s.settle_for_test();
+        assert_eq!(
+            s.blocker("codex", Instant::now()),
+            Some("terminal_screen_unknown")
+        );
+
+        let (start, end) = CODEX_0164_FRESH_IDLE.split_once("\x1b[J").unwrap();
+        s.feed(start.as_bytes(), Instant::now());
+        s.feed(b"\x1b[", Instant::now());
+        s.feed(b"J", Instant::now());
+        s.feed(end.as_bytes(), Instant::now());
+        s.settle_for_test();
+        assert_eq!(s.blocker("codex", Instant::now()), None);
     }
 
     #[test]
