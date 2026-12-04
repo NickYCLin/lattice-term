@@ -693,7 +693,7 @@ export function ChatView({
               const thread = chat.getThread(chat.removal.id);
               const profile = accountProfiles.find(profile => profile.id === thread?.accountProfileId);
               void chat.removeThread(chat.removal.id, profile?.configDirectory ?? null);
-            }} onRestore={() => void chat.undoArchive()} onReceiptExpired={chat.dismissArchivedReceipt} />
+            }} onRestore={() => void chat.undoArchive()} onDismissReceipt={chat.dismissArchivedReceipt} />
         </div>}
         {mode === "automations" && agents.mode !== "unavailable" ? (
           composingAutomation || shownAutomationId ? (

@@ -1091,12 +1091,17 @@ it("renders one archive status with working retry, dismiss and restore controls"
 
     chat.archivedReceipt = { title: thread.title, pending: false, error: null };
     await render();
-    expect(buttons()).toHaveLength(1);
+    expect(buttons()).toHaveLength(2);
     await act(async () => onClick(buttons()[0]!)());
     expect(chat.undoArchive).toHaveBeenCalledOnce();
+    await act(async () => onClick(buttons()[1]!)());
+    expect(chat.dismissArchivedReceipt).toHaveBeenCalledOnce();
+    expect(chat.undoArchive).toHaveBeenCalledOnce();
+    vi.mocked(chat.dismissArchivedReceipt).mockClear();
 
     chat.archivedReceipt = { ...chat.archivedReceipt, pending: true };
     await render();
+    expect(buttons().every(button => "disabled" in button.attributes)).toBe(true);
     await act(async () => { vi.advanceTimersByTime(8000); });
     expect(chat.dismissArchivedReceipt).not.toHaveBeenCalled();
 

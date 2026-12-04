@@ -5,14 +5,14 @@ import { Callout } from "../common/Callout";
 const ARCHIVE_NOTICE_MS = 8000;
 type ArchiveReceipt = { error: string | null; pending: boolean };
 
-export function ChatArchiveStatus({ error, pending, receipt, onRetry, onDismiss, onRestore, onReceiptExpired }: {
+export function ChatArchiveStatus({ error, pending, receipt, onRetry, onDismiss, onRestore, onDismissReceipt }: {
   error?: string | null;
   pending?: boolean;
   receipt?: ArchiveReceipt | null;
   onRetry: () => void;
   onDismiss: () => void;
   onRestore: () => void;
-  onReceiptExpired: () => void;
+  onDismissReceipt: () => void;
 }) {
   const { t } = useI18n();
   return <>
@@ -22,14 +22,14 @@ export function ChatArchiveStatus({ error, pending, receipt, onRetry, onDismiss,
     </>}>
       <p>{error}</p>
     </Callout>}
-    {receipt && <ArchiveSuccessNotice receipt={receipt} onRestore={onRestore} onExpire={onReceiptExpired} />}
+    {receipt && <ArchiveSuccessNotice receipt={receipt} onRestore={onRestore} onDismiss={onDismissReceipt} />}
   </>;
 }
 
-function ArchiveSuccessNotice({ receipt, onRestore, onExpire }: {
+function ArchiveSuccessNotice({ receipt, onRestore, onDismiss }: {
   receipt: ArchiveReceipt;
   onRestore: () => void;
-  onExpire: () => void;
+  onDismiss: () => void;
 }) {
   const { t } = useI18n();
   const [hovered, setHovered] = useState(false);
@@ -37,15 +37,17 @@ function ArchiveSuccessNotice({ receipt, onRestore, onExpire }: {
 
   useEffect(() => {
     if (receipt.error || receipt.pending || hovered || focused) return;
-    const timer = setTimeout(onExpire, ARCHIVE_NOTICE_MS);
+    const timer = setTimeout(onDismiss, ARCHIVE_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [receipt, hovered, focused, onExpire]);
+  }, [receipt, hovered, focused, onDismiss]);
 
   return <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
     <Callout tone="info" title={t("chat.archive.done")}>
       {receipt.error && <p role="alert">{receipt.error}</p>}
       <button type="button" className="button" disabled={receipt.pending} onClick={onRestore}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>{t("chat.archive.restore")}</button>
+      <button type="button" className="button button--ghost" disabled={receipt.pending} onClick={onDismiss}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>{t("common.close")}</button>
     </Callout>
   </div>;
 }

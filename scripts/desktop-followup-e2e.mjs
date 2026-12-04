@@ -121,6 +121,9 @@ try {
   await click(archiveSelector + " .callout--danger .button--ghost");
   assert.equal(await evaluate("document.querySelector('#archive-layout .callout--danger')"), null);
   assert.equal(await evaluate("document.querySelectorAll('#archive-layout .callout--info').length"), 1);
+  await click(archiveSelector + " .callout--info .button--ghost");
+  assert.equal(await evaluate("document.querySelector('#archive-layout .callout--info')"), null);
+  assert.equal(await evaluate("fixtureEvidence.archiveRestores"), 3);
   const measurements = [];
   for (const width of [320, 760, 1280]) {
     await call("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
