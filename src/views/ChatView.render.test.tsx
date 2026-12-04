@@ -49,6 +49,32 @@ function render(
 }
 
 describe("ChatView", () => {
+  it("shows the streaming cursor only on the last reply", () => {
+    const thread = fakeThread({ runningTurnId: "turn-2", items: [
+      { type: "text", id: "previous-text", text: "Previous reply" },
+      { type: "text", id: "active-text", text: "Active reply" },
+    ] });
+    const html = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id }));
+    const [previous, active] = html.split('data-chat-item="previous-text"')[1].split('data-chat-item="active-text"');
+    expect(previous).not.toContain('class="chat-cursor"');
+    expect(active).toContain('class="chat-cursor"');
+  });
+
+  it("offers editing for the first Claude prompt and prompts after a native reply", () => {
+    const thread = fakeThread({ definitionId: "claude", nativeSessionId: "claude-edit-fixture", items: [
+      { type: "user", id: "first", text: "First prompt", at: 1 },
+      { type: "text", id: "unanchored", text: "Reply without native ID" },
+      { type: "user", id: "unavailable", text: "Prompt without an anchor", at: 2 },
+      { type: "text", id: "anchor", text: "Native reply", nativeMessageId: "native-reply" },
+      { type: "user", id: "available", text: "Prompt after the anchor", at: 3 },
+    ] });
+    const html = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id }));
+    const editLabel = 'aria-label="修改訊息"';
+    expect(html.split('data-chat-item="first"')[1].split('data-chat-item="unanchored"')[0]).toContain(editLabel);
+    expect(html.split('data-chat-item="unavailable"')[1].split('data-chat-item="anchor"')[0]).not.toContain(editLabel);
+    expect(html.split('data-chat-item="available"')[1]).toContain(editLabel);
+  });
+
   it("removes a completed goal from the top bar while retaining its timeline entry", () => {
     const goal = { objective: "Verify the chat panel", tokensUsed: 5, tokenBudget: null, timeUsedSeconds: 1 };
     const active = fakeThread({ items: [

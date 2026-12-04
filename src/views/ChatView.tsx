@@ -914,6 +914,7 @@ export function ThreadPane({
   useEffect(() => { if (searchOpen) searchInput.current?.focus(); }, [searchOpen]);
 
   const running = thread.runningTurnId !== null;
+  const lastItem = thread.items[thread.items.length - 1];
   const pendingInputs = thread.pendingInputs ?? [];
   const nativeRead = chat.getNativeRead(thread.id);
   const removing = chat.pendingRemovals.has(thread.id);
@@ -926,6 +927,16 @@ export function ThreadPane({
   }, [awaitingNativeHistory, sendFailure, setSendFailure]);
   const awaitingHistory = awaitingNativeHistory || Boolean(thread.continuedInSession) || Boolean(handoffPending);
   const settingsLocked = removing || repositoryBusy || Boolean(thread.pendingOperation) || running || pendingInputs.length > 0 || awaitingHistory || pastingImage || steering;
+  const editableClaudePrompts = useMemo(() => {
+    const editable = new Set<ChatItem>();
+    if (settingsLocked || thread.definitionId !== "claude" || !thread.nativeSessionId) return editable;
+    let hasNativeReply = false;
+    for (const [index, item] of thread.items.entries()) {
+      if (item.type === "user" && (index === 0 || hasNativeReply)) editable.add(item);
+      if (item.type === "text" && item.nativeMessageId) hasNativeReply = true;
+    }
+    return editable;
+  }, [settingsLocked, thread.definitionId, thread.nativeSessionId, thread.items]);
   const directProxy = thread.provider === "cliproxyapi" && !thread.nativeSessionId;
   const cliInstalled = directProxy || installed.includes(thread.definitionId);
   const availableProfiles = profilesFor(accountProfiles, thread.definitionId);
@@ -1353,7 +1364,7 @@ export function ThreadPane({
           )}
           <ConversationTimeline collapseDefault={readStoredPreferences().chatCollapseCompletedTurns} latestFinished={false} match={matchedItem}
             rows={toolRows.map(row => {
-              const item = row.value, index = thread.items.indexOf(item);
+              const item = row.value;
               return { id: row.id, aliases: row.aliases, user: item.type === "user",
                 process: row.tool ? !toolHasProtectedContent(row.tool) : row.commentary || item.type === "reasoning" || item.type === "plan" || item.type === "goal",
                 exploration: row.tool && !toolHasProtectedContent(row.tool) ? row.tool.exploration : undefined,
@@ -1366,7 +1377,7 @@ export function ThreadPane({
               assistant={cliLabel(item.type !== "user" && item.type !== "notice" && item.type !== "turnEnd" && item.type !== "delegation"
                 ? item.assistantDefinitionId ?? thread.definitionId
                 : thread.definitionId)}
-              streaming={running && (item.type === "reasoning" ? item.id.startsWith(`${thread.runningTurnId}:`) : index === thread.items.length - 1)}
+              streaming={running && (item.type === "reasoning" ? item.id.startsWith(`${thread.runningTurnId}:`) : item === lastItem)}
               tag={tag}
               onAnswer={answer}
               workingDirectory={thread.workingDirectory}
@@ -1395,14 +1406,14 @@ export function ThreadPane({
                   ? (item.type === "user" || item.type === "text") && Boolean(item.nativeTurnId)
                   : thread.definitionId === "claude" && item.type === "text" && Boolean(item.nativeMessageId))
                 ? () => { void chat.nativeFork(thread.id, t("chat.branch.suffix"), item.id).catch(reason => setNotice(String(reason))); } : undefined}
-              onEdit={!settingsLocked && thread.nativeSessionId && item.type === "user" && (thread.definitionId === "codex" ? Boolean(item.nativeTurnId) : thread.definitionId === "claude" && (index === 0 || thread.items.slice(0, index).some(entry => entry.type === "text" && entry.nativeMessageId)))
+              onEdit={!settingsLocked && thread.nativeSessionId && item.type === "user" && (thread.definitionId === "codex" ? Boolean(item.nativeTurnId) : editableClaudePrompts.has(item))
                 ? async text => {
                   const fork = await chat.nativeFork(thread.id, t("chat.branch.suffix"), item.id, true);
                   if (fork) await chat.send(fork.id, text, item.attachments ?? [], activeProfile?.configDirectory ?? null);
                 } : undefined}
             /></div> };
           })} />
-          {running && thread.items[thread.items.length - 1]?.type === "user" && (
+          {running && lastItem?.type === "user" && (
             <div className="chat-msg chat-msg--assistant">
               <div className="chat-msg__body">
                 <p className="session-chat__activity" role="status"><ConversationActivity state="working" />{t("chat.running")}</p>
