@@ -7,10 +7,15 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 const OUTPUT_LIMIT: usize = 32 * 1024;
 
 pub(super) fn sudo_command(argv: &[String]) -> Result<String, ServiceError> {
+    sudo_command_line(argv, "sudo -n")
+}
+
+fn sudo_command_line(argv: &[String], sudo: &str) -> Result<String, ServiceError> {
     let program = argv.first().ok_or_else(ServiceError::invalid)?;
     if program.trim().is_empty()
         || program.starts_with('-')
@@ -22,7 +27,7 @@ pub(super) fn sudo_command(argv: &[String]) -> Result<String, ServiceError> {
     }
     // SSH exec accepts a shell line. Quote each argument to preserve argv
     // exactly and keep shell expansion outside the elevated execution.
-    let mut command = String::from("if [ \"$(uname -s)\" = Linux ]; then exec sudo -n --");
+    let mut command = format!("if [ \"$(uname -s)\" = Linux ]; then exec {sudo} --");
     for arg in argv {
         command.push_str(" '");
         command.push_str(&arg.replace('\'', "'\\''"));
@@ -31,6 +36,43 @@ pub(super) fn sudo_command(argv: &[String]) -> Result<String, ServiceError> {
     command.push_str("; else printf '%s\\n' 'SSH sudo requires a Linux host' >&2; exit 126; fi");
     valid_command(&command)?;
     Ok(command)
+}
+
+pub(super) struct SudoAuthentication {
+    prompt: String,
+    password: Option<Zeroizing<Vec<u8>>>,
+    tail: Vec<u8>,
+}
+
+impl SudoAuthentication {
+    pub(super) fn new(password: Zeroizing<Vec<u8>>) -> Result<Self, ServiceError> {
+        Ok(Self {
+            prompt: format!("[latticeterm-sudo-{}]", super::opaque_id()?),
+            password: Some(password),
+            tail: Vec::new(),
+        })
+    }
+
+    pub(super) fn command(&self, argv: &[String]) -> Result<String, ServiceError> {
+        sudo_command_line(argv, &format!("/usr/bin/sudo -S -p '{}'", self.prompt))
+    }
+
+    fn challenge(&mut self, bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        self.password.as_ref()?;
+        let prompt = self.prompt.as_bytes();
+        self.tail.extend_from_slice(bytes);
+        if self
+            .tail
+            .windows(prompt.len())
+            .any(|window| window == prompt)
+        {
+            self.tail.clear();
+            return self.password.take();
+        }
+        self.tail
+            .drain(..self.tail.len().saturating_sub(prompt.len() - 1));
+        None
+    }
 }
 
 #[derive(Default)]
@@ -99,6 +141,7 @@ fn snapshot_text(bytes: &[u8], running: bool) -> String {
 pub(super) async fn execute(
     handle: Arc<client::Handle<TrustingHandler>>,
     plan: &ExecPlan,
+    mut authentication: Option<SudoAuthentication>,
     operation_id: &str,
     mut revoked: watch::Receiver<bool>,
     mut cancel: watch::Receiver<bool>,
@@ -139,8 +182,34 @@ pub(super) async fn execute(
                 }
             },
             message = reader.wait() => match message {
-                Some(ChannelMsg::Data { data }) => { output.data(&data, false); dirty = true; },
-                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => { output.data(&data, true); dirty = true; },
+                Some(ChannelMsg::Data { data }) if authentication.is_none() => {
+                    output.data(&data, false);
+                    dirty = true;
+                },
+                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
+                    if let Some(auth) = authentication.as_mut() {
+                        // Authentication traffic stays out of MCP snapshots and logs.
+                        if let Some(password) = auth.challenge(&data) {
+                            tokio::select! {
+                                biased;
+                                _ = cancelled(&mut revoked) => return Err(ServiceError::denied()),
+                                _ = cancelled(&mut cancel) => break "cancelled",
+                                _ = tokio::time::sleep_until(deadline) => break "timedOut",
+                                sent = async {
+                                    writer.data(password.as_slice()).await?;
+                                    // Only one attempt, even if sudo prompts again.
+                                    let _ = writer.eof().await;
+                                    Ok::<(), russh::Error>(())
+                                } => {
+                                    if sent.is_err() { break "unknown"; }
+                                }
+                            }
+                        }
+                    } else {
+                        output.data(&data, true);
+                        dirty = true;
+                    }
+                },
                 Some(ChannelMsg::ExitStatus { exit_status }) => output.exit_status = Some(exit_status),
                 Some(ChannelMsg::ExitSignal { signal_name, .. }) => output.exit_signal = Some(signal_label(&signal_name)),
                 // EOF is not an exit status. Servers can send the status later.

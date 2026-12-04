@@ -734,9 +734,20 @@ fn mcp_remote_command_decide(
     approve: bool,
     quiet_minutes: Option<u32>,
     always: Option<bool>,
+    sudo_password: Option<String>,
     service: State<'_, Arc<mcp_desktop::DesktopService>>,
     trust: State<'_, AppCommandTrust>,
 ) -> Result<Vec<mcp_desktop::PendingCommandView>, String> {
+    if let Some(password) = sudo_password {
+        let password = zeroize::Zeroizing::new(password);
+        if !approve || always == Some(true) || quiet_minutes.unwrap_or(0) != 0 {
+            return Err("sudo 密碼只能用於本次核准。".into());
+        }
+        service
+            .approve_sudo_with_password(&operation_id, password)
+            .map_err(|_| "sudo 核准已失效或密碼格式不正確。".to_string())?;
+        return Ok(service.pending_commands());
+    }
     // "Always" is remembered before this command is released, so a failed
     // write leaves the proposal waiting instead of approving on a promise
     // the next launch would not keep.

@@ -71,5 +71,15 @@ describe("RemoteCommandApproval", () => {
     expect(html).not.toContain("15 分鐘內不再問");
     expect(html).not.toContain("永遠允許這條連線");
     expect(html).not.toContain("以後所有連線都不再問");
+    expect(html).not.toContain('type="password"');
+  });
+
+  it("offers a local password field only for a sudo proposal", () => {
+    waiting.length = 0;
+    waiting.push(proposal({ acceptsSudoPassword: true, requiresEachApproval: true }));
+    const html = render();
+    expect(html).toContain('type="password"');
+    expect(html).toContain("遠端 sudo 密碼");
+    expect(html).not.toContain("永遠允許這條連線");
   });
 });

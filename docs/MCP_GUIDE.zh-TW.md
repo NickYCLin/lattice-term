@@ -303,7 +303,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 3. 主機狀態用 `get_host_metrics`（只支援 Linux，其他系統回 `unsupported`，不用重試）。
 4. 使用者預先核准的指令用 `ssh_exec_job` 帶 `planId`，不能加參數。
 5. 要跑自己寫的指令用 `ssh_run_command`：單行、最多 4096 bytes、不能有控制字元，逾時 60 秒。**使用者會在桌面看到完整原文並決定是否允許**，所以指令要寫得清楚、先說明用途，不要一次塞很多事。拒絕或兩分鐘沒回應就是沒執行。
-   若 Linux SSH 指令需要 sudo，使用 `ssh_run_sudo`，將執行檔與各參數分開放進 `argv`。這條路徑每次都要在桌面核准，並依遠端 sudoers 規則使用 `sudo -n`。要求密碼時，請回報失敗原因，勿把密碼放進工具參數。
+   若 Linux SSH 指令需要 sudo，使用 `ssh_run_sudo`，將執行檔與各參數分開放進 `argv`。每次都須在桌面核准。主機要求密碼時，使用者可在桌面核准視窗輸入一次性的 sudo 密碼。未輸入時使用 `sudo -n`，由遠端 sudoers 決定是否允許。使用密碼時，MCP 僅收到結束狀態，請以獨立的唯讀檢查驗證操作結果。
 6. 以上都會回 `operationId`。用 `wait_remote_operation` 等待完成，再看回傳 `operation` 的 `state`、`exitStatus`（或 `exitSignal`）、`stdout`、`stderr`，以及 `stdoutTruncated`／`stderrTruncated`。通道關閉不等於 exit 0。
 
 **追蹤執行進度、找回結果**
@@ -455,7 +455,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 | `get_host_metrics` | `targetId` | Linux 主機 CPU、記憶體、磁碟等數值 |
 | `ssh_exec_job` | `targetId`、`planId`、`requestId` | 執行使用者預先核准的具名指令 |
 | `ssh_run_command` | `targetId`、`command`、`requestId` | 提出臨時指令，由使用者逐筆核准 |
-| `ssh_run_sudo` | `targetId`、`argv`、`requestId` | 在 Linux SSH 主機執行單筆非互動式 sudo 指令，由桌面逐筆核准 |
+| `ssh_run_sudo` | `targetId`、`argv`、`requestId` | 在 Linux SSH 主機執行單筆 sudo 指令，由桌面逐筆核准，必要時在桌面輸入密碼 |
 | `remote_run_command` | `targetId`、`shell`、`command`、`directory`、`requestId` | Lattice Remote 單次命令，預設免逐筆確認，可在設定關閉 |
 | `remote_file_transfer` | `targetId`、`direction`、`localPath`、`remotePath`、`requestId` | Lattice Remote 單檔傳輸，不覆寫，沿用 Remote 確認設定 |
 | `rdp_stage_file` | `targetId`、`localPath`、`name`、`requestId` | Windows 客戶端的 RDP 唯讀暫存；需 upload scope 及逐檔核准，不授予命令／下載權限，也不代表遠端已複製或部署 |

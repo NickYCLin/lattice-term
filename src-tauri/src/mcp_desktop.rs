@@ -675,6 +675,8 @@ pub struct PendingCommandView {
     pub expires_in_ms: u64,
     #[serde(default)]
     pub requires_each_approval: bool,
+    #[serde(default)]
+    pub accepts_sudo_password: bool,
 }
 
 /// A grant that is currently skipping the card, as the settings page shows it.
@@ -698,6 +700,8 @@ struct PendingApproval {
     client: String,
     command: String,
     requires_each_approval: bool,
+    accepts_sudo_password: bool,
+    sudo_password: Option<zeroize::Zeroizing<Vec<u8>>>,
     requested_at: Instant,
     decision: watch::Sender<Option<CommandDecision>>,
 }
@@ -711,6 +715,7 @@ impl PendingApproval {
             client: self.client.clone(),
             command: self.command.clone(),
             requires_each_approval: self.requires_each_approval,
+            accepts_sudo_password: self.accepts_sudo_password,
             timeout_ms: AD_HOC_TIMEOUT_MS,
             expires_in_ms: APPROVAL_TIMEOUT
                 .saturating_sub(self.requested_at.elapsed())
@@ -2165,6 +2170,7 @@ impl DesktopService {
                     ssh_jobs::execute(
                         handle,
                         plan,
+                        None,
                         &lease.id,
                         grant.revoked.subscribe(),
                         lease.cancel.subscribe(),
@@ -2183,16 +2189,26 @@ impl DesktopService {
                     };
                     // Ask first. A refused or unanswered proposal never opens
                     // a channel, so nothing reaches the host.
-                    self.await_approval(
-                        client,
-                        grant,
-                        &command,
-                        force_approval,
-                        &lease.id,
-                        grant.revoked.subscribe(),
-                        lease.cancel.subscribe(),
-                    )
-                    .await?;
+                    let password = self
+                        .await_approval(
+                            client,
+                            grant,
+                            &command,
+                            force_approval,
+                            &lease.id,
+                            grant.revoked.subscribe(),
+                            lease.cancel.subscribe(),
+                        )
+                        .await?;
+                    let authentication = password
+                        .map(ssh_jobs::SudoAuthentication::new)
+                        .transpose()?;
+                    let command = match (&authentication, operation) {
+                        (Some(auth), DesktopOperation::ExecSudo { argv, .. }) => {
+                            auth.command(argv)?
+                        }
+                        _ => command,
+                    };
                     let handle = self
                         .ssh
                         .session_handle(&grant.session_id)
@@ -2206,6 +2222,7 @@ impl DesktopService {
                     ssh_jobs::execute(
                         handle,
                         &plan,
+                        authentication,
                         &lease.id,
                         grant.revoked.subscribe(),
                         lease.cancel.subscribe(),
@@ -2416,6 +2433,7 @@ impl DesktopService {
         let mut views: Vec<_> = state
             .approvals
             .iter()
+            .filter(|(_, pending)| pending.decision.borrow().is_none())
             .map(|(id, pending)| pending.view(id))
             .collect();
         views.sort_by_key(|view| std::cmp::Reverse(view.expires_in_ms));
@@ -2438,6 +2456,9 @@ impl DesktopService {
             let Some(pending) = state.approvals.get(operation_id) else {
                 return;
             };
+            if pending.decision.borrow().is_some() {
+                return;
+            }
             if decision == CommandDecision::Approve
                 && quiet_minutes > 0
                 && !pending.requires_each_approval
@@ -2453,6 +2474,42 @@ impl DesktopService {
             pending.decision.send_replace(Some(decision));
         }
         self.notify_approvals();
+    }
+
+    pub fn approve_sudo_with_password(
+        &self,
+        operation_id: &str,
+        password: zeroize::Zeroizing<String>,
+    ) -> Result<(), ServiceError> {
+        if password.is_empty()
+            || password.len() > 1024
+            || password
+                .bytes()
+                .any(|byte| matches!(byte, 0 | b'\r' | b'\n'))
+        {
+            return Err(ServiceError::invalid());
+        }
+        let mut state = self.state.lock().map_err(|_| ServiceError::failed())?;
+        let pending = state
+            .approvals
+            .get_mut(operation_id)
+            .ok_or_else(ServiceError::denied)?;
+        if !pending.accepts_sudo_password
+            || pending.requested_at.elapsed() >= APPROVAL_TIMEOUT
+            || pending.decision.borrow().is_some()
+        {
+            return Err(ServiceError::denied());
+        }
+        let mut input = zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
+        input.extend_from_slice(password.as_bytes());
+        input.push(b'\n');
+        pending.sudo_password = Some(input);
+        pending
+            .decision
+            .send_replace(Some(CommandDecision::Approve));
+        drop(state);
+        self.notify_approvals();
+        Ok(())
     }
 
     /// The connections currently skipping the card, so the settings page can
@@ -2513,7 +2570,7 @@ impl DesktopService {
         operation_id: &str,
         mut revoked: watch::Receiver<bool>,
         mut cancel: watch::Receiver<bool>,
-    ) -> Result<(), ServiceError> {
+    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, ServiceError> {
         let quiet = grant
             .quiet_until
             .lock()
@@ -2528,7 +2585,7 @@ impl DesktopService {
             || (grant.view.backend == Backend::Remote
                 && self.allow_remote_operations.load(Ordering::Relaxed))
         {
-            return Ok(());
+            return Ok(None);
         }
         let mut decided = {
             let mut state = self.state.lock().map_err(|_| ServiceError::failed())?;
@@ -2551,6 +2608,8 @@ impl DesktopService {
                     command: command.to_string(),
                     requires_each_approval: force_approval
                         || matches!(grant.view.backend, Backend::Remote | Backend::Rdp),
+                    accepts_sudo_password: force_approval && grant.view.backend == Backend::Ssh,
+                    sudo_password: None,
                     requested_at: Instant::now(),
                     decision: decision.0,
                 },
@@ -2577,11 +2636,14 @@ impl DesktopService {
                 "Nobody approved this command in LatticeTerm in time; it was not run.",
             )),
         };
-        if let Ok(mut state) = self.state.lock() {
-            state.approvals.remove(operation_id);
-        }
+        let password = self.state.lock().ok().and_then(|mut state| {
+            state
+                .approvals
+                .remove(operation_id)
+                .and_then(|pending| pending.sudo_password)
+        });
         self.notify_approvals();
-        outcome
+        outcome.map(|()| password)
     }
 
     fn reserve(

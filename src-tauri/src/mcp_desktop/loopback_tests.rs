@@ -68,6 +68,7 @@ struct Handler {
     closed_channels: Arc<AtomicUsize>,
     sftp_mode: SftpMode,
     sftp_channels: std::collections::HashSet<ChannelId>,
+    sudo_channels: std::collections::HashSet<ChannelId>,
 }
 
 impl server::Handler for Handler {
@@ -127,7 +128,21 @@ impl server::Handler for Handler {
         data: &[u8],
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
-        if !self.sftp_channels.contains(&channel) {
+        if self.sudo_channels.remove(&channel) {
+            // A misbehaving peer echoing authentication input still must not
+            // expose it through the operation result.
+            session.data(channel, data.to_vec())?;
+            session.extended_data(channel, 1, data.to_vec())?;
+            session.exit_status_request(
+                channel,
+                if data == b"isolated-sudo-fixture\n" {
+                    0
+                } else {
+                    1
+                },
+            )?;
+            session.close(channel)?;
+        } else if !self.sftp_channels.contains(&channel) {
             session.data(channel, data.to_vec())?;
         }
         Ok(())
@@ -140,6 +155,7 @@ impl server::Handler for Handler {
     ) -> Result<(), Self::Error> {
         self.closed_channels.fetch_add(1, Ordering::Relaxed);
         self.sftp_channels.remove(&channel);
+        self.sudo_channels.remove(&channel);
         session.close(channel)?;
         Ok(())
     }
@@ -334,6 +350,14 @@ impl server::Handler for Handler {
                 session.exit_status_request(channel, 1)?;
                 session.close(channel)?;
             }
+            _ if data.starts_with(b"if [ \"$(uname -s)\" = Linux ]; then exec /usr/bin/sudo -S -p '") => {
+                let prompt = std::str::from_utf8(data).unwrap().split('\'').nth(1).unwrap();
+                assert!(prompt.starts_with("[latticeterm-sudo-"));
+                self.sudo_channels.insert(channel);
+                let (first, rest) = prompt.as_bytes().split_at(prompt.len() / 2);
+                session.extended_data(channel, 1, first.to_vec())?;
+                session.extended_data(channel, 1, rest.to_vec())?;
+            }
             _ if data.starts_with(b"export LC_ALL=C;") => {}
             _ => {
                 session.channel_failure(channel)?;
@@ -405,7 +429,7 @@ impl Peer {
                     stream = listener.accept() => {
                         let (stream, _) = stream.unwrap();
                         let config = Arc::clone(&config);
-                        let handler = Handler { password: task_password.clone(), channels: vec![], execs: Arc::clone(&task_execs), authentications: Arc::clone(&task_authentications), closed_channels: Arc::clone(&task_closed_channels), sftp_mode: sftp_mode.clone(), sftp_channels: Default::default() };
+                        let handler = Handler { password: task_password.clone(), channels: vec![], execs: Arc::clone(&task_execs), authentications: Arc::clone(&task_authentications), closed_channels: Arc::clone(&task_closed_channels), sftp_mode: sftp_mode.clone(), sftp_channels: Default::default(), sudo_channels: Default::default() };
                         let mut connection_closed = closed.clone();
                         peers.spawn(async move {
                             let Ok(session) = server::run_stream(config, stream, handler).await else { return; };
@@ -1250,6 +1274,13 @@ async fn a_proposed_command_reaches_the_host_only_after_a_person_accepts_it() {
         assert!(service.quiet_windows().is_empty());
         let asked_again = service.execute("client", propose("c6")).await.unwrap();
         let pending = waiting(&service).await;
+        assert!(!pending[0].accepts_sudo_password);
+        assert!(service
+            .approve_sudo_with_password(
+                &pending[0].operation_id,
+                zeroize::Zeroizing::new("fixture".to_string())
+            )
+            .is_err());
         service.decide_command(&pending[0].operation_id, CommandDecision::Deny, 0);
         assert!(service
             .execute(
@@ -1283,6 +1314,7 @@ async fn a_proposed_command_reaches_the_host_only_after_a_person_accepts_it() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
         assert!(pending.requires_each_approval);
+        assert!(pending.accepts_sudo_password);
         assert!(pending.command.contains("sudo -n -- 'id' '-u'"));
         assert!(service.pending_command_profile(operation_id).is_none());
         assert_eq!(peer.execs.load(Ordering::Relaxed), 3);
@@ -1294,6 +1326,31 @@ async fn a_proposed_command_reaches_the_host_only_after_a_person_accepts_it() {
         let replay = service.execute("client", sudo).await.unwrap();
         assert_eq!(replay["operationId"], elevated["operationId"]);
         assert_eq!(peer.execs.load(Ordering::Relaxed), 4);
+        let authenticated = service
+            .execute(
+                "client",
+                DesktopOperation::ExecSudo {
+                    target_id: grant.id.clone(),
+                    argv: vec!["id".into(), "-u".into()],
+                    request_id: "sudo2".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let operation_id = authenticated["operationId"].as_str().unwrap();
+        assert_eq!(waiting(&service).await[0].operation_id, operation_id);
+        assert_eq!(peer.execs.load(Ordering::Relaxed), 4);
+        service
+            .approve_sudo_with_password(
+                operation_id,
+                zeroize::Zeroizing::new("isolated-sudo-fixture".to_string()),
+            )
+            .unwrap();
+        let result = poll(&service, &grant.id, operation_id).await;
+        assert_eq!(result["exitStatus"], 0);
+        assert_eq!(result["stdout"], "");
+        assert_eq!(result["stderr"], "");
+        assert_eq!(peer.execs.load(Ordering::Relaxed), 5);
         service.set_trust_all_commands(false);
 
         // Withdrawing the grant ends a proposal that is still on screen.
@@ -1310,7 +1367,7 @@ async fn a_proposed_command_reaches_the_host_only_after_a_person_accepts_it() {
             )
             .await
             .is_err());
-        assert_eq!(peer.execs.load(Ordering::Relaxed), 4);
+        assert_eq!(peer.execs.load(Ordering::Relaxed), 5);
         crate::ssh::disconnect(&ssh, &session_id).await.unwrap();
     })
     .await;
