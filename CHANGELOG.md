@@ -4,6 +4,26 @@
 
 ---
 
+## [2026.12.5](https://github.com/NickYCLin/lattice-term/compare/v2026.12.4...v2026.12.5) (2026-12-04)
+
+
+### 🚀 新增功能
+
+* 支援在桌面核准視窗驗證 SSH sudo ([a8bf1cc](https://github.com/NickYCLin/lattice-term/commit/a8bf1ccf46e5cc850d7177dce544d82e5cc5b794))
+
+
+### 🛠️ 問題修正
+
+* 修正終端重繪後無法送出對話 ([00b17a1](https://github.com/NickYCLin/lattice-term/commit/00b17a170a284a04a83829b6749c61d0773085be))
+* 封存成功後自動收起提示 ([b6a8242](https://github.com/NickYCLin/lattice-term/commit/b6a8242a44c672df58a38e7d3cf5940c64ec89af))
+* 讓 Codex 封存通知可以手動關閉 ([690d3c1](https://github.com/NickYCLin/lattice-term/commit/690d3c15c94b00c5a90eeee7987a0d919bb3e796))
+* 避免重試 Codex 回合時送錯訊息 ([23879ac](https://github.com/NickYCLin/lattice-term/commit/23879acb57285913ad829ffdab0685616b5323de))
+
+
+### ⚡ 效能與體驗優化
+
+* 減少長對話渲染時的重複掃描 ([09ffbf6](https://github.com/NickYCLin/lattice-term/commit/09ffbf66406acc1309f5381011b8b7bd20cae595))
+
 ## [2026.12.4](https://github.com/NickYCLin/lattice-term/compare/v2026.12.3...v2026.12.4) (2026-12-03)
 
 
