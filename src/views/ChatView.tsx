@@ -176,6 +176,24 @@ function awaitingTurnApproval(thread: ChatThread): boolean {
     item.type === "approval" && item.decision === "pending" && item.id.startsWith(`${thread.runningTurnId}:`));
 }
 
+function isCodexWriterConflict(error: string): boolean {
+  return /This conversation is open in another Codex app|active writer|live local writer/i.test(error);
+}
+
+function latestWriterRetry(thread: ChatThread) {
+  if (thread.definitionId !== "codex" || !thread.nativeSessionId || thread.archived || thread.remote || thread.runningTurnId) return null;
+  for (let index = thread.items.length - 1; index >= 0; index--) {
+    const result = thread.items[index];
+    if (result.type === "user") return null;
+    if (result.type !== "turnEnd") continue;
+    if (!result.error || !isCodexWriterConflict(result.error) || !result.id.endsWith(":end")) return null;
+    const promptId = `${result.id.slice(0, -":end".length)}:prompt`;
+    const prompt = thread.items.find(item => item.type === "user" && item.id === promptId);
+    return prompt?.type === "user" ? { resultId: result.id, prompt } : null;
+  }
+  return null;
+}
+
 export function ChatView({
   agents,
   chat,
@@ -933,6 +951,7 @@ export function ThreadPane({
     (!thread.provider || (findCliProxy(cliProxySettings, thread.proxyId) !== null && validCliProxyModel(thread.model))) &&
     cliInstalled;
   const canSend = canSubmit && !steering && !pastingImage && (draft.trim() !== "" || attachments.length > 0);
+  const writerRetry = canSubmit ? latestWriterRetry(thread) : null;
   const assistant = directProxy ? "CLIProxyAPI" : cliLabel(thread.definitionId);
 
   useEffect(() => {
@@ -1354,10 +1373,13 @@ export function ThreadPane({
               threadId={thread.id}
               nativeId={thread.nativeSessionId ?? undefined}
               writerProfile={activeProfile?.configDirectory}
-              onRetry={async () => {
-                const previous = thread.items.slice(0, thread.items.findIndex(value => value.id === item.id)).reverse().find(value => value.type === "user");
-                if (previous?.type === "user" && !thread.runningTurnId) await chat.send(thread.id, previous.text, previous.attachments ?? [], activeProfile?.configDirectory ?? null);
-              }}
+              onRetry={writerRetry?.resultId === item.id ? async () => {
+                const current = chat.getThread(thread.id);
+                if (!current || current.nativeSessionId !== thread.nativeSessionId || current.accountProfileId !== thread.accountProfileId) return;
+                const retry = latestWriterRetry(current);
+                if (retry?.resultId !== writerRetry.resultId) return;
+                await chat.send(current.id, retry.prompt.text, retry.prompt.attachments ?? [], activeProfile?.configDirectory ?? null);
+              } : undefined}
               subtask={(childId) => {
                 const child = chat.getThread(childId);
                 if (!child) return null;
@@ -1763,8 +1785,7 @@ function ChatItemView({
       if (item.error) {
         // A headless turn cannot open the CLI's own login screen, so an
         // expired login surfaces as a bare error. Say what to do about it.
-        const openElsewhere =
-          /This conversation is open in another Codex app|active writer|live local writer/i.test(item.error);
+        const openElsewhere = isCodexWriterConflict(item.error);
         const needsLogin = !openElsewhere &&
           /authenticat|oauth|logged in|log in|login|unauthori[sz]ed|\b401\b/i.test(item.error);
         return (

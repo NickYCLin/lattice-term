@@ -1011,6 +1011,50 @@ it.each(["running", "queued", "proxy"] as const)("keeps composer permission chan
   } finally { await act(async () => root.unmount()); }
 });
 
+it("retries only the latest writer conflict with its own prompt and attachments", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const error = "This conversation is open in another Codex app";
+  const conflict = (id: string) => ({ type: "turnEnd" as const, id: `${id}:end`, error, usage: null, costUsd: null, durationMs: null });
+  const attachment = { path: "/fixture/context.png", name: "context.png", isImage: true };
+  const thread = fakeThread({ nativeSessionId: "native-writer-test", items: [
+    { type: "user", id: "previous:prompt", text: "Previous request", at: 1 },
+    conflict("previous"),
+    conflict("native-command"),
+  ] });
+  const chat = fakeChatApi({ threads: [thread], activeThreadId: thread.id });
+  const agents = fakeAgentApi({ catalog: [fakeDefinition({ id: "codex", label: "Codex" })] });
+  const automations = fakeAutomationsApi();
+  const render = () => act(async () => {
+    chat.threads = [{ ...thread }];
+    root.render(<I18nProvider locale="zh-TW"><ChatView agents={agents} chat={chat}
+      automations={automations} onOpenSession={() => {}} /></I18nProvider>);
+  });
+  const retry = () => allNodes(container).filter(node => node.tagName === "BUTTON" && node.textContent === "重試");
+  try {
+    await render();
+    expect(retry().length).toBe(0);
+    expect(container.textContent).toContain(error);
+
+    thread.items = [...thread.items,
+      { type: "user", id: "latest:prompt", text: "Original request", at: 2, attachments: [attachment] },
+      { type: "user", id: "latest:steer:1", text: "Follow-up instruction", at: 3 },
+      conflict("latest"),
+    ];
+    await render();
+    expect(retry().length).toBe(1);
+    const retryLatest = onClick(retry()[0]!);
+    await act(async () => retryLatest());
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith(thread.id, "Original request", [attachment], null);
+
+    thread.items = [...thread.items, { type: "user", id: "newer:prompt", text: "New request", at: 4 }];
+    await act(async () => retryLatest());
+    expect(chat.send).toHaveBeenCalledOnce();
+    await render();
+    expect(retry().length).toBe(0);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("renders one archive status with working retry, dismiss and restore controls", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
