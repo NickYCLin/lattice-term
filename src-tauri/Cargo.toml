@@ -24,7 +24,7 @@ rusqlite = { version = "0.32.1", default-features = false, features = ["modern_s
 md-5 = "0.11"
 regex = "1"
 zstd = "0.14"
-tauri = { version = "2", features = [] }
+tauri = { version = "2.13", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Already in the tree through `tauri-plugin-updater`; these features are the
@@ -100,7 +100,7 @@ apple-native-keyring-store = { version = "1.0.2", features = ["protected"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIView"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18.2"
+gtk = "0.19"
 # Already in the tree through the Secret Service keyring; used directly to
 # send chat notifications with a click action.
 zbus = "5"
@@ -114,9 +114,3 @@ windows-core = "0.62"
 uds_windows = "1.1.0"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-# GTK3 permanently depends on glib 0.18, while the upstream safety fix for
-# RUSTSEC-2024-0429 was released only with glib 0.20. Keep the compatible crate
-# local and apply the upstream one-line fix until Tauri moves away from GTK3.
-[patch.crates-io]
-glib = { path = "../vendor/glib-0.18.5" }
