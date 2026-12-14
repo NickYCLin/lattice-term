@@ -4,6 +4,20 @@
 
 ---
 
+## [2026.12.14](https://github.com/NickYCLin/lattice-term/compare/v2026.12.5...v2026.12.14) (2026-12-14)
+
+
+### 🚀 新增功能
+
+* sudo 核准可沿用已儲存的 SSH 密碼 ([86a6b5a](https://github.com/NickYCLin/lattice-term/commit/86a6b5ad7ad364fad3b2f5746beca337d451e109))
+
+
+### 🛠️ 問題修正
+
+* **ci:** 修正 sudo 核准指令的引數數量 ([e923dd4](https://github.com/NickYCLin/lattice-term/commit/e923dd4d29bc979e821a7db11d644d73fa9bba3e))
+* **rdp:** 重連時沿用已儲存的登入網域 ([1e00005](https://github.com/NickYCLin/lattice-term/commit/1e00005e95346cd7eee9044943e7f7f86e14d837))
+* 避免 SFTP 配對卡住 MCP 的 SSH 連線 ([f5bbe4a](https://github.com/NickYCLin/lattice-term/commit/f5bbe4adf2a1ef022a9c81c97699d11327e424f4))
+
 ## [2026.12.5](https://github.com/NickYCLin/lattice-term/compare/v2026.12.4...v2026.12.5) (2026-12-04)
 
 
