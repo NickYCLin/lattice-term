@@ -33,7 +33,11 @@ struct BoundCredentialEnvelope {
     version: u32,
     binding_sha256: String,
     secret: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rdp_domain: Option<String>,
 }
+
+pub const RDP_DOMAIN_REQUIRED: &str = "rdp.savedCredential.domainRequired";
 
 impl Drop for BoundCredentialEnvelope {
     fn drop(&mut self) {
@@ -468,6 +472,7 @@ pub fn store_cli_proxy_key(
             version: BOUND_CREDENTIAL_VERSION,
             binding_sha256: cli_proxy_binding_sha256(base_url),
             secret: secret.to_string(),
+            rdp_domain: None,
         })
         .map_err(|error| error.to_string())?,
     );
@@ -566,6 +571,16 @@ fn encode_bound_secret_with_context(
     authentication_context: &str,
     secret: &str,
 ) -> Result<String, String> {
+    encode_bound_credential(profile, kind, authentication_context, secret, None)
+}
+
+fn encode_bound_credential(
+    profile: &ConnectionProfile,
+    kind: CredentialKind,
+    authentication_context: &str,
+    secret: &str,
+    rdp_domain: Option<&str>,
+) -> Result<String, String> {
     validate_bound_kind(profile, kind)?;
     if secret.is_empty() {
         return Err("An empty credential cannot be saved.".to_string());
@@ -574,6 +589,7 @@ fn encode_bound_secret_with_context(
         version: BOUND_CREDENTIAL_VERSION,
         binding_sha256: profile_binding_sha256_with_context(profile, authentication_context),
         secret: secret.to_string(),
+        rdp_domain: rdp_domain.map(str::to_owned),
     })
     .map_err(|error| error.to_string())
 }
@@ -595,6 +611,15 @@ fn decode_bound_secret_with_context(
     validate_bound_kind(profile, kind)?;
     let envelope: BoundCredentialEnvelope =
         serde_json::from_str(encoded).map_err(|_| LEGACY_CREDENTIAL_ERROR.to_string())?;
+    validate_bound_envelope(profile, authentication_context, &envelope)?;
+    Ok(envelope.secret.clone())
+}
+
+fn validate_bound_envelope(
+    profile: &ConnectionProfile,
+    authentication_context: &str,
+    envelope: &BoundCredentialEnvelope,
+) -> Result<(), String> {
     if envelope.version != BOUND_CREDENTIAL_VERSION {
         return Err(LEGACY_CREDENTIAL_ERROR.to_string());
     }
@@ -609,7 +634,50 @@ fn decode_bound_secret_with_context(
     if envelope.secret.is_empty() {
         return Err("The saved credential is empty.".to_string());
     }
-    Ok(envelope.secret.clone())
+    Ok(())
+}
+
+pub(crate) fn rdp_credential_context(domain: Option<&str>) -> String {
+    match domain {
+        Some(domain) => format!("rdp-domain:some:{}:{domain}", domain.len()),
+        None => "rdp-domain:none".to_string(),
+    }
+}
+
+fn encode_bound_rdp(
+    profile: &ConnectionProfile,
+    domain: Option<&str>,
+    password: &str,
+) -> Result<String, String> {
+    encode_bound_credential(
+        profile,
+        CredentialKind::RdpPassword,
+        &rdp_credential_context(domain),
+        password,
+        domain,
+    )
+}
+
+fn decode_bound_rdp(
+    profile: &ConnectionProfile,
+    requested_domain: Option<&str>,
+    encoded: &str,
+) -> Result<(String, Option<String>), String> {
+    validate_bound_kind(profile, CredentialKind::RdpPassword)?;
+    let envelope: BoundCredentialEnvelope =
+        serde_json::from_str(encoded).map_err(|_| LEGACY_CREDENTIAL_ERROR.to_string())?;
+    let domain = requested_domain.or(envelope.rdp_domain.as_deref());
+    let context = rdp_credential_context(domain);
+    // Old entries with a domain only stored its hash. A supplied domain
+    // still has to match the full endpoint binding before use.
+    if envelope.version == BOUND_CREDENTIAL_VERSION
+        && domain.is_none()
+        && envelope.binding_sha256 != profile_binding_sha256_with_context(profile, &context)
+    {
+        return Err(RDP_DOMAIN_REQUIRED.to_owned());
+    }
+    validate_bound_envelope(profile, &context, &envelope)?;
+    Ok((envelope.secret.clone(), domain.map(str::to_owned)))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -965,6 +1033,15 @@ pub fn store_bound_with_context(
     store(&profile.id, kind, &encoded)
 }
 
+pub fn store_bound_rdp(
+    profile: &ConnectionProfile,
+    domain: Option<&str>,
+    password: &str,
+) -> Result<(), String> {
+    let encoded = Zeroizing::new(encode_bound_rdp(profile, domain, password)?);
+    store(&profile.id, CredentialKind::RdpPassword, &encoded)
+}
+
 /// Reads the preferred backend first, then the other, so a secret saved
 /// before a preference change is still found. When both miss, the preferred
 /// backend's error wins: "the vault is locked" is actionable, a bare
@@ -999,6 +1076,14 @@ pub fn load_bound_with_context(
 ) -> Result<String, String> {
     let encoded = Zeroizing::new(load(&profile.id, kind)?);
     decode_bound_secret_with_context(profile, kind, authentication_context, &encoded)
+}
+
+pub fn load_bound_rdp(
+    profile: &ConnectionProfile,
+    domain: Option<&str>,
+) -> Result<(String, Option<String>), String> {
+    let encoded = Zeroizing::new(load(&profile.id, CredentialKind::RdpPassword)?);
+    decode_bound_rdp(profile, domain, &encoded)
 }
 
 /// Removes the secret from both backends. A backend that cannot be asked
@@ -1231,6 +1316,58 @@ mod tests {
         )
         .unwrap_err()
         .contains("different endpoint"));
+    }
+
+    #[test]
+    fn saved_rdp_domain_is_used_only_for_its_bound_login() {
+        let rdp = profile(Protocol::Rdp);
+        let encoded = encode_bound_rdp(&rdp, Some("CORP"), "secret").unwrap();
+        let expected = ("secret".to_owned(), Some("CORP".to_owned()));
+        assert_eq!(decode_bound_rdp(&rdp, None, &encoded).unwrap(), expected);
+        assert_eq!(
+            decode_bound_rdp(&rdp, Some("CORP"), &encoded).unwrap(),
+            expected
+        );
+        assert!(decode_bound_rdp(&rdp, Some("OTHER"), &encoded).is_err());
+        assert!(decode_bound_rdp(&rdp, Some(""), &encoded).is_err());
+
+        let mut changed_account = rdp.clone();
+        changed_account.username = "other".into();
+        assert!(decode_bound_rdp(&changed_account, None, &encoded).is_err());
+
+        let tampered = encoded.replace("\"rdpDomain\":\"CORP\"", "\"rdpDomain\":\"OTHER\"");
+        assert!(decode_bound_rdp(&rdp, None, &tampered).is_err());
+    }
+
+    #[test]
+    fn pre_domain_metadata_rdp_entries_remain_usable() {
+        let rdp = profile(Protocol::Rdp);
+        let no_domain = encode_bound_secret_with_context(
+            &rdp,
+            CredentialKind::RdpPassword,
+            &rdp_credential_context(None),
+            "secret",
+        )
+        .unwrap();
+        let with_domain = encode_bound_secret_with_context(
+            &rdp,
+            CredentialKind::RdpPassword,
+            &rdp_credential_context(Some("CORP")),
+            "secret",
+        )
+        .unwrap();
+        assert_eq!(
+            decode_bound_rdp(&rdp, None, &no_domain).unwrap(),
+            ("secret".to_owned(), None)
+        );
+        assert_eq!(
+            decode_bound_rdp(&rdp, None, &with_domain).unwrap_err(),
+            RDP_DOMAIN_REQUIRED
+        );
+        assert_eq!(
+            decode_bound_rdp(&rdp, Some("CORP"), &with_domain).unwrap(),
+            ("secret".to_owned(), Some("CORP".to_owned()))
+        );
     }
 
     #[test]

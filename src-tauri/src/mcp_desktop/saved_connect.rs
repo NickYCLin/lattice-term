@@ -162,6 +162,9 @@ fn connection_error(outcome: &Value) -> ServiceError {
             "host_verification_required", "Verify this saved connection's host key in LatticeTerm before connecting."),
         Some("authFailed") => ServiceError::new(
             "credential_required", "The saved login was rejected. Update this connection's saved credentials."),
+        _ if outcome["stage"] == "credential"
+            && outcome["detail"] == crate::credentials::RDP_DOMAIN_REQUIRED => ServiceError::new(
+                "credential_required", "Open this RDP connection in LatticeTerm and save the current login with its domain, if any."),
         _ if outcome["stage"] == "credential" => ServiceError::new(
             "credential_required", "Save valid login credentials for this connection in LatticeTerm."),
         _ if outcome["stage"] == "jump" => {
@@ -256,9 +259,7 @@ pub(crate) fn connect_from_desktop(
                 serde_json::to_value(outcome.map_err(|_| ServiceError::failed())?)
             }
             Protocol::Rdp => {
-                // The profile has no persisted domain. Only credentials saved
-                // without a domain can be used; the credential binding rejects
-                // another context, and the normal certificate check still runs.
+                // The desktop credential loader supplies the saved domain.
                 let request = crate::rdp::RdpConnectRequest {
                     jump,
                     profile_id: profile.id.clone(),

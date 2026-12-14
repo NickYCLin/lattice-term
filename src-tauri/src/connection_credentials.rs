@@ -47,7 +47,7 @@ pub fn specification(profile: &ConnectionProfile) -> Result<(CredentialKind, Str
         Protocol::Sftp => (CredentialKind::SftpPassword, String::new()),
         Protocol::Rdp => (
             CredentialKind::RdpPassword,
-            crate::rdp_credential_context(&None),
+            credentials::rdp_credential_context(None),
         ),
         Protocol::Vnc => (CredentialKind::VncPassword, String::new()),
         Protocol::Lattice => (

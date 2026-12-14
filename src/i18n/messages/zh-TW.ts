@@ -2535,6 +2535,8 @@ export const zhTW = {
   "rdp.connect.password": "Windows 密碼",
   "rdp.connect.domain": "網域（選填）",
   "rdp.connect.domainPlaceholder": "例如 CONTOSO",
+  "rdp.connect.savedDomainPlaceholder": "留空以使用已儲存的網域",
+  "rdp.connect.savedDomainRequired": "請輸入原本的網域，即可沿用已儲存的密碼。若要讓後續連線自動帶入網域，請輸入密碼並勾選更新已儲存的密碼。如果連線設定曾變更，請先確認主機和帳號。",
   "rdp.connect.noUsername": "這筆 RDP 連線還沒填 Windows 使用者名稱。",
   "rdp.connect.submit": "開啟 Web RDP",
   "rdp.connect.connecting": "正在驗證並連線…",

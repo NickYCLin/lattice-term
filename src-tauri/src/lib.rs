@@ -4878,13 +4878,6 @@ fn bind_rdp_request_to_profile(
     Ok(())
 }
 
-fn rdp_credential_context(domain: &Option<String>) -> String {
-    match domain {
-        Some(domain) => format!("rdp-domain:some:{}:{domain}", domain.len()),
-        None => "rdp-domain:none".to_string(),
-    }
-}
-
 fn bind_vnc_request_to_profile(
     request: &mut VncConnectRequest,
     profile: &ConnectionProfile,
@@ -6023,33 +6016,33 @@ async fn rdp_connect(
             detail,
         });
     }
-    let credential_context = rdp_credential_context(&request.domain);
-
     if request.use_saved_password {
         let credential_profile = profile.clone();
-        let load_context = credential_context.clone();
-        request.password = match credential_call(move || {
-            crate::credentials::load_bound_with_context(
-                &credential_profile,
-                CredentialKind::RdpPassword,
-                &load_context,
-            )
+        let requested_domain = request.domain.clone();
+        match credential_call(move || {
+            crate::credentials::load_bound_rdp(&credential_profile, requested_domain.as_deref())
         })
         .await
         {
-            Ok(password) => password,
+            Ok((password, domain)) => {
+                request.password = password;
+                request.domain = domain;
+            }
             Err(detail) => {
                 return Ok(RdpConnectOutcome::Failed {
                     stage: "credential",
                     detail,
                 })
             }
-        };
+        }
     }
 
-    let password_to_store = request
-        .remember_password
-        .then(|| Zeroizing::new(request.password.clone()));
+    let credential_to_store = request.remember_password.then(|| {
+        (
+            Zeroizing::new(request.password.clone()),
+            request.domain.clone(),
+        )
+    });
     let gateway = match request.jump.take() {
         Some(jump) => match crate::jump::from_app(&app, &profile, jump).await {
             Ok(gateway) => Some(gateway),
@@ -6080,15 +6073,14 @@ async fn rdp_connect(
     let outcome =
         crate::rdp::connect_via(app.clone(), Arc::clone(registry.inner()), request, route).await;
 
-    if let (RdpConnectOutcome::Connected { session }, Some(password)) =
-        (&outcome, password_to_store)
+    if let (RdpConnectOutcome::Connected { session }, Some((password, domain))) =
+        (&outcome, credential_to_store)
     {
         let credential_profile = profile.clone();
         let save_result = credential_call(move || {
-            crate::credentials::store_bound_with_context(
+            crate::credentials::store_bound_rdp(
                 &credential_profile,
-                CredentialKind::RdpPassword,
-                &credential_context,
+                domain.as_deref(),
                 password.as_str(),
             )
         })
@@ -7582,18 +7574,6 @@ mod tests {
         assert!(request.device_id.is_empty());
         assert!(request.relay_address.is_empty());
         assert!(lattice_pairing_context(&profile).is_err());
-    }
-
-    #[test]
-    fn rdp_saved_password_binding_distinguishes_the_authentication_domain() {
-        assert_ne!(
-            rdp_credential_context(&Some("CORP".to_string())),
-            rdp_credential_context(&Some("EVIL".to_string()))
-        );
-        assert_ne!(
-            rdp_credential_context(&None),
-            rdp_credential_context(&Some(String::new()))
-        );
     }
 
     #[test]

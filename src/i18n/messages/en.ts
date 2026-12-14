@@ -2613,6 +2613,8 @@ export const en: Messages = {
   "rdp.connect.password": "Windows password",
   "rdp.connect.domain": "Domain (optional)",
   "rdp.connect.domainPlaceholder": "For example, CONTOSO",
+  "rdp.connect.savedDomainPlaceholder": "Leave blank to use the saved domain",
+  "rdp.connect.savedDomainRequired": "Try entering the original domain to use this saved password. To remember the domain for future connections, enter the password and choose to update the saved login. If the connection has changed, check the host and username first.",
   "rdp.connect.noUsername": "This RDP profile has no Windows username.",
   "rdp.connect.submit": "Open Web RDP",
   "rdp.connect.connecting": "Verifying and connecting…",

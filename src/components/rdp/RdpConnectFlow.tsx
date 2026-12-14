@@ -87,6 +87,10 @@ export function RdpConnectFlow({
         onConnected(outcome.sessionId);
       } else {
         const credentialFailure = rdpCredentialFailure(outcome.detail);
+        if (outcome.stage === "credential" && outcome.detail === "rdp.savedCredential.domainRequired") {
+          setProblem(t("rdp.connect.savedDomainRequired"));
+          return;
+        }
         if ((outcome.stage === "credential" || credentialFailure) && useSavedPassword) {
           setUseSavedPassword(false);
         }
@@ -249,7 +253,7 @@ export function RdpConnectFlow({
                 className="input"
                 value={domain}
                 disabled={busy}
-                placeholder={t("rdp.connect.domainPlaceholder")}
+                placeholder={t(useSavedPassword ? "rdp.connect.savedDomainPlaceholder" : "rdp.connect.domainPlaceholder")}
                 onChange={(event) => setDomain(event.currentTarget.value)}
               />
             </div>

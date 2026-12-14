@@ -84,6 +84,28 @@ async function submit(container: HostNode) {
   await act(async () => (reactProps(form).onSubmit as (event: unknown) => void)({ preventDefault() {} }));
 }
 
+it("lets an older saved login retry with the original domain alone", async () => {
+  const container = installHostDom();
+  const root = createRoot(container as unknown as Element);
+  const connected = vi.fn();
+  connect
+    .mockResolvedValueOnce({ outcome: "failed", stage: "credential", detail: "rdp.savedCredential.domainRequired" })
+    .mockResolvedValueOnce({ outcome: "connected", sessionId: "domain-session" });
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><RdpConnectFlow profile={profile}
+      rdp={{ connect } as unknown as RdpApi} onConnected={connected} onCancel={vi.fn()} /></I18nProvider>));
+    await submit(container);
+    expect(connect).toHaveBeenLastCalledWith(expect.objectContaining({ domain: undefined, useSavedPassword: true }));
+    expect(container.textContent).toContain("請輸入原本的網域");
+    expect(allNodes(container).some(node => node.attributes.id === "rdp-password")).toBe(false);
+    const domain = allNodes(container).find(node => node.attributes.id === "rdp-domain")!;
+    await act(async () => (reactProps(domain).onChange as (event: unknown) => void)({ currentTarget: { value: "CORP" } }));
+    await submit(container);
+    expect(connect).toHaveBeenLastCalledWith(expect.objectContaining({ domain: "CORP", useSavedPassword: true, password: "" }));
+    expect(connected).toHaveBeenCalledWith("domain-session");
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("explains an expired saved password and updates it only when the person opts in", async () => {
   const container = installHostDom();
   const root = createRoot(container as unknown as Element);
