@@ -80,6 +80,8 @@ describe("RemoteCommandApproval", () => {
     const html = render();
     expect(html).toContain('type="password"');
     expect(html).toContain("遠端 sudo 密碼");
+    expect(html).toContain("使用此連線已儲存的 SSH 密碼");
+    expect(html).toMatch(/<input[^>]+type="checkbox"[^>]+checked/);
     expect(html).not.toContain("永遠允許這條連線");
   });
 });

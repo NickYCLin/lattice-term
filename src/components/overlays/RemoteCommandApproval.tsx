@@ -31,13 +31,14 @@ function ApprovalDialog({
   request: PendingRemoteCommand;
   waiting: number;
   error?: string;
-  onDecide: (approve: boolean, quietMinutes?: number, always?: boolean, sudoPassword?: string) => void;
+  onDecide: (approve: boolean, quietMinutes?: number, always?: boolean, sudoPassword?: string, useSavedSudoPassword?: boolean) => void;
   onApproveAll: () => void;
 }) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const denyRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const savedPasswordRef = useRef<HTMLInputElement>(null);
   const [seconds, setSeconds] = useState(() =>
     remainingSeconds(Date.now() + request.expiresInMs, Date.now()),
   );
@@ -87,11 +88,16 @@ function ApprovalDialog({
           </p>
           <p className="dialog__body mono">{request.command}</p>
           {!request.acceptsSudoPassword && <p className="dialog__body">{t("mcp.commandApproval.warning")}</p>}
-          {request.acceptsSudoPassword && <label className="field">
-            <span>{t("mcp.commandApproval.sudoPassword")}</span>
-            <input ref={passwordRef} type="password" autoComplete="off" spellCheck={false} maxLength={1024} />
-            <small>{t("mcp.commandApproval.sudoPasswordHint")}</small>
-          </label>}
+          {request.acceptsSudoPassword && <>
+            <label>
+              <input ref={savedPasswordRef} type="checkbox" defaultChecked /> {t("mcp.commandApproval.useSavedSudoPassword")}
+            </label>
+            <label className="field">
+              <span>{t("mcp.commandApproval.sudoPassword")}</span>
+              <input ref={passwordRef} type="password" autoComplete="off" spellCheck={false} maxLength={1024} />
+              <small>{t("mcp.commandApproval.sudoPasswordHint")}</small>
+            </label>
+          </>}
           <p className="dialog__body">{t("mcp.commandApproval.expires", { seconds })}</p>
           {waiting > 0 && <p className="dialog__body">{t("mcp.commandApproval.queued", { count: waiting })}</p>}
           {error && <p className="dialog__body" role="alert">{t(request.acceptsSudoPassword ? "mcp.commandApproval.sudoFailed" : "mcp.commandApproval.alwaysFailed", { reason: error })}</p>}
@@ -105,7 +111,7 @@ function ApprovalDialog({
             const input = passwordRef.current;
             const password = input?.value || undefined;
             if (input) input.value = "";
-            onDecide(true, undefined, undefined, password);
+            onDecide(true, undefined, undefined, password, !password && savedPasswordRef.current?.checked);
           }}>
             {t("mcp.commandApproval.approve")}
           </button>
@@ -147,11 +153,11 @@ export function RemoteCommandApproval() {
       request={request}
       waiting={pending.length - 1}
       error={failure?.operationId === request.operationId ? failure.reason : undefined}
-      onDecide={(approve, quietMinutes, always, sudoPassword) => {
+      onDecide={(approve, quietMinutes, always, sudoPassword, useSavedSudoPassword) => {
         setFailure(null);
         // A refused "always" leaves the proposal waiting; say why instead of
         // letting the card sit there as if the click never happened.
-        decide(request.operationId, approve, quietMinutes, always, sudoPassword).catch((reason: unknown) =>
+        decide(request.operationId, approve, quietMinutes, always, sudoPassword, useSavedSudoPassword).catch((reason: unknown) =>
           setFailure({ operationId: request.operationId, reason: String(reason) }),
         );
       }}

@@ -701,7 +701,7 @@ struct PendingApproval {
     command: String,
     requires_each_approval: bool,
     accepts_sudo_password: bool,
-    sudo_password: Option<zeroize::Zeroizing<Vec<u8>>>,
+    sudo_password: Option<ssh_jobs::SudoInput>,
     requested_at: Instant,
     decision: watch::Sender<Option<CommandDecision>>,
 }
@@ -2501,6 +2501,41 @@ impl DesktopService {
         operation_id: &str,
         password: zeroize::Zeroizing<String>,
     ) -> Result<(), ServiceError> {
+        self.approve_sudo_password(operation_id, password, None)
+    }
+
+    pub fn pending_sudo_session(&self, operation_id: &str) -> Option<crate::ssh::SessionSummary> {
+        let state = self.state.lock().ok()?;
+        let pending = state.approvals.get(operation_id)?;
+        let grant = state.grants.get(&pending.target_id)?;
+        if !pending.accepts_sudo_password
+            || pending.requested_at.elapsed() >= APPROVAL_TIMEOUT
+            || pending.decision.borrow().is_some()
+            || !self.connected(grant)
+        {
+            return None;
+        }
+        self.ssh
+            .list()
+            .into_iter()
+            .find(|session| session.session_id == grant.session_id)
+    }
+
+    pub fn approve_sudo_with_saved_password(
+        &self,
+        operation_id: &str,
+        password: zeroize::Zeroizing<String>,
+        username: String,
+    ) -> Result<(), ServiceError> {
+        self.approve_sudo_password(operation_id, password, Some(username))
+    }
+
+    fn approve_sudo_password(
+        &self,
+        operation_id: &str,
+        password: zeroize::Zeroizing<String>,
+        expected_user: Option<String>,
+    ) -> Result<(), ServiceError> {
         if password.is_empty()
             || password.len() > 1024
             || password
@@ -2510,6 +2545,19 @@ impl DesktopService {
             return Err(ServiceError::invalid());
         }
         let mut state = self.state.lock().map_err(|_| ServiceError::failed())?;
+        let target = state
+            .approvals
+            .get(operation_id)
+            .ok_or_else(ServiceError::denied)?
+            .target_id
+            .clone();
+        if !state
+            .grants
+            .get(&target)
+            .is_some_and(|grant| self.connected(grant))
+        {
+            return Err(ServiceError::denied());
+        }
         let pending = state
             .approvals
             .get_mut(operation_id)
@@ -2523,7 +2571,10 @@ impl DesktopService {
         let mut input = zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
         input.extend_from_slice(password.as_bytes());
         input.push(b'\n');
-        pending.sudo_password = Some(input);
+        pending.sudo_password = Some(ssh_jobs::SudoInput {
+            password: input,
+            expected_user,
+        });
         pending
             .decision
             .send_replace(Some(CommandDecision::Approve));
@@ -2590,7 +2641,7 @@ impl DesktopService {
         operation_id: &str,
         mut revoked: watch::Receiver<bool>,
         mut cancel: watch::Receiver<bool>,
-    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, ServiceError> {
+    ) -> Result<Option<ssh_jobs::SudoInput>, ServiceError> {
         let quiet = grant
             .quiet_until
             .lock()
@@ -4014,7 +4065,7 @@ mod tests {
         .unwrap();
         assert!(service.pending_commands()[0].requires_each_approval);
         service.decide_command("stage-op", CommandDecision::Deny, 0);
-        assert_eq!(task.await.unwrap().unwrap_err().code, "not_authorized");
+        assert_eq!(task.await.unwrap().err().unwrap().code, "not_authorized");
     }
 
     #[test]

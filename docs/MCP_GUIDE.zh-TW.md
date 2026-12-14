@@ -303,7 +303,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 3. 主機狀態用 `get_host_metrics`（只支援 Linux，其他系統回 `unsupported`，不用重試）。
 4. 使用者預先核准的指令用 `ssh_exec_job` 帶 `planId`，不能加參數。
 5. 要跑自己寫的指令用 `ssh_run_command`：單行、最多 4096 bytes、不能有控制字元，逾時 60 秒。**使用者會在桌面看到完整原文並決定是否允許**，所以指令要寫得清楚、先說明用途，不要一次塞很多事。拒絕或兩分鐘沒回應就是沒執行。
-   若 Linux SSH 指令需要 sudo，使用 `ssh_run_sudo`，將執行檔與各參數分開放進 `argv`。每次都須在桌面核准。主機要求密碼時，使用者可在桌面核准視窗輸入一次性的 sudo 密碼。未輸入時使用 `sudo -n`，由遠端 sudoers 決定是否允許。使用密碼時，MCP 僅收到結束狀態，請以獨立的唯讀檢查驗證操作結果。
+   若 Linux SSH 指令需要 sudo，使用 `ssh_run_sudo`，將執行檔與各參數分開放進 `argv`。每次都須在桌面核准。核准視窗預設使用該連線已儲存的 SSH 密碼，且只在 sudo 向同一帳號要求密碼時送出。可取消勾選，或手動輸入當次 sudo 密碼。沒有可用密碼時使用 `sudo -n`，由遠端 sudoers 決定是否允許。使用密碼時，MCP 僅收到結束狀態，請以獨立的唯讀檢查驗證操作結果。
 6. 以上都會回 `operationId`。用 `wait_remote_operation` 等待完成，再看回傳 `operation` 的 `state`、`exitStatus`（或 `exitSignal`）、`stdout`、`stderr`，以及 `stdoutTruncated`／`stderrTruncated`。通道關閉不等於 exit 0。
 
 **追蹤執行進度、找回結果**

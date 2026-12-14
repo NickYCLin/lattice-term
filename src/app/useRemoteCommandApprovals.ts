@@ -59,7 +59,7 @@ export function useRemoteCommandApprovals() {
   }, []);
 
   const decide = useCallback(
-    async (operationId: string, approve: boolean, quietMinutes = 0, always = false, sudoPassword?: string) => {
+    async (operationId: string, approve: boolean, quietMinutes = 0, always = false, sudoPassword?: string, useSavedSudoPassword?: boolean) => {
       const { invoke } = await import("@tauri-apps/api/core");
       const rest = await invoke<PendingRemoteCommand[]>("mcp_remote_command_decide", {
         operationId,
@@ -67,6 +67,7 @@ export function useRemoteCommandApprovals() {
         quietMinutes,
         always,
         sudoPassword,
+        useSavedSudoPassword,
       });
       setPending(rest);
     },

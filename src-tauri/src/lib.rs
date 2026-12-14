@@ -729,12 +729,14 @@ fn mcp_remote_pending_commands(
 /// The window's answer to one proposed command. Refusing is always safe:
 /// a proposal that nobody accepts never opens a channel.
 #[tauri::command]
-fn mcp_remote_command_decide(
+async fn mcp_remote_command_decide(
     operation_id: String,
     approve: bool,
     quiet_minutes: Option<u32>,
     always: Option<bool>,
     sudo_password: Option<String>,
+    use_saved_sudo_password: Option<bool>,
+    app: AppHandle,
     service: State<'_, Arc<mcp_desktop::DesktopService>>,
     trust: State<'_, AppCommandTrust>,
 ) -> Result<Vec<mcp_desktop::PendingCommandView>, String> {
@@ -747,6 +749,43 @@ fn mcp_remote_command_decide(
             .approve_sudo_with_password(&operation_id, password)
             .map_err(|_| "sudo 核准已失效或密碼格式不正確。".to_string())?;
         return Ok(service.pending_commands());
+    }
+    if use_saved_sudo_password == Some(true) {
+        if !approve || always == Some(true) || quiet_minutes.unwrap_or(0) != 0 {
+            return Err("已儲存的 SSH 密碼只能用於本次 sudo 核准。".into());
+        }
+        let session = service
+            .pending_sudo_session(&operation_id)
+            .ok_or_else(|| "這次 sudo 核准已失效。".to_string())?;
+        let username = session.username.clone();
+        let password = credential_call(move || {
+            let storage = app.state::<AppStorage>();
+            let profile = storage
+                .lock()
+                .map_err(|_| "無法讀取連線設定。")?
+                .get_profile(&session.profile_id)
+                .map_err(|_| "無法讀取連線設定。")?;
+            Ok(profile
+                .filter(|profile| {
+                    profile.protocol == Protocol::Ssh
+                        && profile.retired_to.is_none()
+                        && profile.hostname.eq_ignore_ascii_case(&session.host)
+                        && profile.port == session.port
+                        && profile.username == session.username
+                })
+                .and_then(|profile| {
+                    crate::credentials::load_bound(&profile, CredentialKind::SshPassword)
+                        .ok()
+                        .map(Zeroizing::new)
+                }))
+        })
+        .await?;
+        if let Some(password) = password {
+            service
+                .approve_sudo_with_saved_password(&operation_id, password, username)
+                .map_err(|_| "sudo 核准已失效或已儲存的密碼格式不正確。".to_string())?;
+            return Ok(service.pending_commands());
+        }
     }
     // "Always" is remembered before this command is released, so a failed
     // write leaves the proposal waiting instead of approving on a promise

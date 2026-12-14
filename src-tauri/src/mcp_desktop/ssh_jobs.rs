@@ -38,28 +38,48 @@ fn sudo_command_line(argv: &[String], sudo: &str) -> Result<String, ServiceError
     Ok(command)
 }
 
+pub(super) struct SudoInput {
+    pub password: Zeroizing<Vec<u8>>,
+    pub expected_user: Option<String>,
+}
+
 pub(super) struct SudoAuthentication {
-    prompt: String,
+    remote_prompt: String,
+    expected_prompt: String,
     password: Option<Zeroizing<Vec<u8>>>,
     tail: Vec<u8>,
 }
 
 impl SudoAuthentication {
-    pub(super) fn new(password: Zeroizing<Vec<u8>>) -> Result<Self, ServiceError> {
+    pub(super) fn new(input: SudoInput) -> Result<Self, ServiceError> {
+        let nonce = super::opaque_id()?;
+        let prefix = format!("[latticeterm-sudo-{nonce}");
+        let (remote_prompt, expected_prompt) = match input.expected_user {
+            // sudo expands %p to the account whose password it is asking for.
+            Some(user) => (
+                format!("{prefix}:%p:{nonce}]"),
+                format!("{prefix}:{user}:{nonce}]"),
+            ),
+            None => (format!("{prefix}]"), format!("{prefix}]")),
+        };
         Ok(Self {
-            prompt: format!("[latticeterm-sudo-{}]", super::opaque_id()?),
-            password: Some(password),
+            remote_prompt,
+            expected_prompt,
+            password: Some(input.password),
             tail: Vec::new(),
         })
     }
 
     pub(super) fn command(&self, argv: &[String]) -> Result<String, ServiceError> {
-        sudo_command_line(argv, &format!("/usr/bin/sudo -S -p '{}'", self.prompt))
+        sudo_command_line(
+            argv,
+            &format!("/usr/bin/sudo -S -p '{}'", self.remote_prompt),
+        )
     }
 
     fn challenge(&mut self, bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         self.password.as_ref()?;
-        let prompt = self.prompt.as_bytes();
+        let prompt = self.expected_prompt.as_bytes();
         self.tail.extend_from_slice(bytes);
         if self
             .tail
@@ -247,6 +267,22 @@ fn signal_label(signal: &russh::Sig) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_password_requires_the_matching_sudo_account() {
+        let mut auth = SudoAuthentication::new(SudoInput {
+            password: Zeroizing::new(b"fixture\n".to_vec()),
+            expected_user: Some("operator".into()),
+        })
+        .unwrap();
+        let other = auth.remote_prompt.replace("%p", "root");
+        assert!(auth.challenge(other.as_bytes()).is_none());
+        let expected = auth.remote_prompt.replace("%p", "operator");
+        let (first, second) = expected.as_bytes().split_at(expected.len() / 2);
+        assert!(auth.challenge(first).is_none());
+        assert_eq!(auth.challenge(second).unwrap().as_slice(), b"fixture\n");
+        assert!(auth.challenge(expected.as_bytes()).is_none());
+    }
 
     #[test]
     fn sudo_preserves_literal_arguments_and_rejects_invalid_input() {
