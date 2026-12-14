@@ -3178,7 +3178,7 @@ dependencies = [
 
 [[package]]
 name = "lattice-term"
-version = "2026.12.5"
+version = "2026.12.14"
 dependencies = [
  "apple-native-keyring-store",
  "arboard",
