@@ -1045,7 +1045,11 @@ impl DesktopService {
         let Some(book) = self.book.as_ref() else {
             return Err(ServiceError::unavailable());
         };
-        let live = self.live_profiles();
+        let live: Vec<_> = self
+            .live_profiles()
+            .into_iter()
+            .filter(|(_, backend, session)| self.identity(*backend, session).is_some())
+            .collect();
         let state = self.state.lock().map_err(|_| ServiceError::failed())?;
         let mut profiles = book.profiles();
         let names: HashMap<_, _> = profiles
@@ -1068,19 +1072,23 @@ impl DesktopService {
         let views = profiles
             .into_iter()
             .map(|profile| {
-                let target_id = live.iter().filter(|(id, _, _)| *id == profile.id).find_map(
-                    |(_, backend, session_id)| {
+                let target_id = live
+                    .iter()
+                    .filter(|(id, backend, session_id)| {
+                        *id == profile.id
+                            && self.session_matches_profile(&profile, *backend, session_id)
+                    })
+                    .find_map(|(_, backend, session_id)| {
                         state
                             .grants
                             .values()
                             .find(|grant| {
                                 grant.view.backend == *backend
                                     && grant.session_id == *session_id
-                                    && !*grant.revoked.borrow()
+                                    && self.connected(grant)
                             })
                             .map(|grant| grant.view.id.clone())
-                    },
-                );
+                    });
                 let connected = live.iter().any(|(id, _, _)| *id == profile.id);
                 SavedConnectionView {
                     jump_name: profile
@@ -1453,6 +1461,11 @@ impl DesktopService {
     /// Gives every live connection a grant, so a session that has just been
     /// opened — or reopened, which changes its identity — is usable at once.
     pub(crate) async fn grant_live_connections(&self) {
+        self.grant_live_control_connections().await;
+        self.grant_live_file_connections().await;
+    }
+
+    pub(crate) async fn grant_live_control_connections(&self) {
         let screens = self.screens_present();
         for (backend, session_id, label, scopes, fleet) in screens {
             self.ensure_grant(backend, session_id, label, scopes, fleet, Vec::new())
@@ -1475,7 +1488,14 @@ impl DesktopService {
             )
             .await;
         }
+    }
+
+    pub(crate) async fn grant_live_file_connections(&self) {
         self.pair_ssh_files().await;
+        self.grant_live_sftp_sessions().await;
+    }
+
+    async fn grant_live_sftp_sessions(&self) {
         for session in self.sftp.list() {
             let Some(root) = self.sftp_home(&session.session_id).await else {
                 continue;
@@ -1738,7 +1758,7 @@ impl DesktopService {
         }
         // Every connection the person opened is available to MCP: they chose
         // the machine, and asking again per connection only added a step.
-        self.grant_live_connections().await;
+        self.grant_live_control_connections().await;
         if matches!(operation, DesktopOperation::ListConnections) {
             return Ok(json!({ "connections": self.targets(), "desktopRequired": true }));
         }

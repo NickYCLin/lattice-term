@@ -394,7 +394,7 @@ async fn changing_scopes_for_the_same_target_invalidates_pending_results() {
 }
 
 #[tokio::test]
-async fn an_identical_grant_refresh_keeps_an_authorized_pending_result() {
+async fn publishing_another_target_keeps_an_authorized_pending_result() {
     let bridge = Arc::new(Bridge::default());
     let sink = DaemonSink::default();
     let (owner, sender, mut receiver) = desktop(&sink, &bridge);
@@ -413,7 +413,7 @@ async fn an_identical_grant_refresh_keeps_an_authorized_pending_result() {
             owner,
             ClientRole::Desktop,
             sender,
-            vec![target("target-one")],
+            vec![target("target-one"), target("target-two")],
         )
         .unwrap();
     bridge.resolve(owner, ClientRole::Desktop, id, Ok(json!({"fresh": true})));

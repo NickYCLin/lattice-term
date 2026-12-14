@@ -542,7 +542,22 @@ async fn ssh_automatically_offers_files_once_and_retires_its_paired_channel() {
             panic!("fixture SSH did not connect");
         };
         let sftp = Arc::new(SftpRegistry::new());
-        let service = DesktopService::new(Arc::clone(&ssh), Arc::clone(&sftp));
+        let service = Arc::new(DesktopService::new(Arc::clone(&ssh), Arc::clone(&sftp)));
+        let file_probe = service.paired_sftp.lock().await;
+        let listed = tokio::time::timeout(
+            Duration::from_secs(1),
+            service.execute("fixture", DesktopOperation::ListConnections),
+        )
+        .await
+        .expect("SSH discovery must not wait for SFTP pairing")
+        .unwrap();
+        assert!(listed["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target["backend"] == "ssh" && target["connected"] == true));
+        assert!(sftp.list().is_empty());
+        drop(file_probe);
         service.grant_live_connections().await;
         let first = sftp.list();
         assert_eq!(first.len(), 1);

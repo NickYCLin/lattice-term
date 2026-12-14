@@ -28,6 +28,33 @@ const ATTACH_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(8);
 pub(crate) const DAEMON_GONE: &str = "The background service is no longer running.";
 
+pub(crate) async fn publish_live_grants(
+    app: &AppHandle,
+    connection: &Connection,
+) -> Result<(), String> {
+    let sync = app.state::<crate::McpRemoteSync>();
+    let service = app.state::<Arc<crate::mcp_desktop::DesktopService>>();
+    {
+        let _guard = sync.0.lock().await;
+        service.grant_live_control_connections().await;
+        connection
+            .request(Request::DesktopGrants {
+                targets: service.targets(),
+            })
+            .await?;
+    }
+    // Probing an unrelated file subsystem can take several seconds.
+    // Keep the publication lock available for SSH reconnects and revocations.
+    service.grant_live_file_connections().await;
+    let _guard = sync.0.lock().await;
+    connection
+        .request(Request::DesktopGrants {
+            targets: service.targets(),
+        })
+        .await?;
+    Ok(())
+}
+
 /// Make desktop-owned connections available even before an Agent is launched.
 #[cfg(desktop)]
 pub(crate) fn start_desktop_bridge(app: AppHandle) {
@@ -38,15 +65,7 @@ pub(crate) fn start_desktop_bridge(app: AppHandle) {
         let Ok(connection) = daemon.ensure().await else {
             return;
         };
-        let sync = app.state::<crate::McpRemoteSync>();
-        let _guard = sync.0.lock().await;
-        let service = app.state::<Arc<crate::mcp_desktop::DesktopService>>();
-        service.grant_live_connections().await;
-        let _ = connection
-            .request(Request::DesktopGrants {
-                targets: service.targets(),
-            })
-            .await;
+        let _ = publish_live_grants(&app, &connection).await;
     });
 }
 
@@ -255,26 +274,11 @@ impl DaemonClient {
                     else {
                         break;
                     };
-                    let Some(service) = app.try_state::<Arc<crate::mcp_desktop::DesktopService>>()
+                    let Some(_service) = app.try_state::<Arc<crate::mcp_desktop::DesktopService>>()
                     else {
                         break;
                     };
-                    let sync = app.state::<crate::McpRemoteSync>();
-                    let _guard = sync.0.lock().await;
-                    if !connection.alive.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    // Every open connection is offered to MCP, whichever way
-                    // it was opened; a paused one stays paused, and saved
-                    // credentials are never used to open anything here.
-                    service.grant_live_connections().await;
-                    if connection
-                        .request(Request::DesktopGrants {
-                            targets: service.targets(),
-                        })
-                        .await
-                        .is_err()
-                    {
+                    if publish_live_grants(&app, &connection).await.is_err() {
                         break;
                     }
                 }

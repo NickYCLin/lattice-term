@@ -30,7 +30,7 @@ const UNKNOWN: &str = "desktop_operation_unknown: the desktop did not confirm th
 struct Owner {
     sender: super::server::ClientSender,
     targets: Vec<TargetView>,
-    revision: u64,
+    revisions: HashMap<String, u64>,
 }
 /// How large this operation's answer may be. Only a picture needs room.
 fn reply_limit(operation: &DesktopOperation) -> usize {
@@ -147,21 +147,26 @@ impl Bridge {
             .map(|o| o.targets.iter().map(|t| t.id.clone()).collect())
             .unwrap_or_default();
         let after: Vec<_> = targets.iter().map(|t| t.id.clone()).collect();
-        let revision = match owners.get(&owner) {
-            Some(previous)
-                if serde_json::to_value(&previous.targets).ok()
-                    == serde_json::to_value(&targets).ok() =>
-            {
-                previous.revision
-            }
-            _ => self.next.fetch_add(1, Ordering::Relaxed) + 1,
-        };
+        let previous = owners.get(&owner);
+        let revisions = targets
+            .iter()
+            .map(|target| {
+                let previous_revision = previous.and_then(|owner| {
+                    let old = owner.targets.iter().find(|old| old.id == target.id)?;
+                    (serde_json::to_value(old).ok() == serde_json::to_value(target).ok())
+                        .then(|| owner.revisions[&target.id])
+                });
+                let revision = previous_revision
+                    .unwrap_or_else(|| self.next.fetch_add(1, Ordering::Relaxed) + 1);
+                (target.id.clone(), revision)
+            })
+            .collect();
         owners.insert(
             owner,
             Owner {
                 sender,
                 targets,
-                revision,
+                revisions,
             },
         );
         Ok(
@@ -216,9 +221,7 @@ impl Bridge {
         // Withdrawn grants cannot leak a response queued before revocation.
         let authorized = self.owners.lock().ok().is_some_and(|owners| {
             owners.get(&owner).is_some_and(|o| match &p.target {
-                Some(target) => {
-                    o.revision == p.revision && o.targets.iter().any(|t| &t.id == target)
-                }
+                Some(target) => o.revisions.get(target) == Some(&p.revision),
                 None => true,
             })
         });
@@ -263,7 +266,7 @@ impl Bridge {
                             .ok_or(
                                 "needs_user_action: open LatticeTerm to read the connection book",
                             )?;
-                        (*owner_id, owner.sender.clone(), None, owner.revision)
+                        (*owner_id, owner.sender.clone(), None, 0)
                     } else {
                         let result = json!({"connections": owners.values().filter(|o| !o.sender.is_disconnected()).flat_map(|o| o.targets.iter()).collect::<Vec<_>>() });
                         if result.to_string().len() > MAX_REPLY {
@@ -280,7 +283,7 @@ impl Bridge {
                                 && owner.targets.iter().any(|t| t.id == target_id)
                         })
                         .ok_or(
-                            "needs_user_action: this targetId is not shared now. If the connection reconnected, call list_authorized_connections for its new targetId; otherwise connect it in LatticeTerm",
+                            "needs_user_action: this targetId is no longer shared. Refresh list_authorized_connections for a live targetId. If it is absent, use list_saved_connections and connect_saved_connection for the matching profile. Open it manually only if the saved connection reports that the desktop is required.",
                         )?;
                     // Desktop executes the same scope check again against its own live grant.
                     let target = owner
@@ -293,14 +296,14 @@ impl Bridge {
                     }
                     if !target.connected {
                         return Err(
-                            "needs_user_action: the authorized connection is offline. Reconnect it in LatticeTerm, then call list_authorized_connections for its new targetId".into()
+                            "needs_user_action: the authorized connection is offline. Refresh list_authorized_connections for a live targetId. If it is absent, use list_saved_connections and connect_saved_connection for the matching profile. Open it manually only if the saved connection reports that the desktop is required.".into()
                         );
                     }
                     (
                         *owner_id,
                         owner.sender.clone(),
                         Some(target_id.to_string()),
-                        owner.revision,
+                        owner.revisions[target_id],
                     )
                 }
             }

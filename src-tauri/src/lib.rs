@@ -5658,19 +5658,8 @@ fn notify_mcp_screen_takeover(
 fn notify_mcp_sessions_changed(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let service = app
-            .state::<Arc<mcp_desktop::DesktopService>>()
-            .inner()
-            .clone();
-        let sync = app.state::<McpRemoteSync>();
-        let _guard = sync.0.lock().await;
-        service.grant_live_connections().await;
         if let Some(connection) = app.state::<AppDaemon>().attached().await {
-            let _ = connection
-                .request(agent_daemon::Request::DesktopGrants {
-                    targets: service.targets(),
-                })
-                .await;
+            let _ = agent_daemon::client::publish_live_grants(&app, &connection).await;
         }
     });
 }

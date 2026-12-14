@@ -58,7 +58,7 @@ impl DesktopService {
         Ok(None)
     }
 
-    fn session_matches_profile(
+    pub(super) fn session_matches_profile(
         &self,
         profile: &ConnectionProfile,
         backend: Backend,
@@ -108,6 +108,7 @@ impl DesktopService {
         operation: &DesktopOperation,
     ) -> Result<Value, ServiceError> {
         let profile = self.saved_profile(profile_id)?;
+        let protocol = profile.protocol;
         valid_id(request_id)?;
         // Serialize connection setup across clients so the same profile is not
         // authenticated twice. Busy requests have no side effects or ledger entry.
@@ -141,7 +142,10 @@ impl DesktopService {
             tokio::time::timeout(Duration::from_secs(12), book.connect(profile)).await
                 .map_err(|_| ServiceError::new("unknown_outcome", "Connection setup timed out. List saved connections before retrying; do not blindly change requestId."))??;
             self.saved_profile(profile_id)?;
-            self.grant_live_connections().await;
+            self.grant_live_control_connections().await;
+            if protocol == Protocol::Sftp {
+                self.grant_live_sftp_sessions().await;
+            }
             self.connected_profile(profile_id)?.ok_or_else(ServiceError::unavailable)
         }.await;
         // Closing the connection book also closes this entry point.

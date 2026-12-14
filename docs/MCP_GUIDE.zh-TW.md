@@ -188,7 +188,7 @@ JSON 裡的 Windows 反斜線要寫成兩個（`\\`）。
 | AI 說沒有 latticeterm 工具、「無法使用 MCP」 | 這個對話是在加入設定之前開的，或設定寫在別的 scope／設定檔 | 開新的對話或重開 AI 工具；Codex 用 `codex mcp list`、Claude Code 用 `claude mcp list` 確認有 `latticeterm` |
 | 工具出現了，但回 `daemon_unavailable` 或 `daemonRunning: false` | 自動啟動失敗或已停用 | 檢查 `automaticStartup`、資料目錄與 Agent Fleet 頁的服務狀態 |
 | 回 `needs_user_action`，說要重啟背景服務 | 背景服務是更新前的舊版 | 做完背景工作後，結束背景服務再重新啟動 |
-| `list_authorized_connections` 是空的 | 桌面現在沒有任何連線，或那條連線被暫停了 | 在 LatticeTerm 連上要用的主機；到設定頁確認沒有暫停 |
+| 授權清單找不到主機，或舊 `targetId` 已離線 | 重連後會有新 ID，或桌面已中斷連線 | 先重新列出授權連線。沒有可用目標時，查 `list_saved_connections` 並用 `connect_saved_connection` 開啟對應的已儲存連線。工具回報需要主機驗證、登入資料或桌面處理時，再請使用者操作 |
 | `list_saved_connections` 回 `needs_user_action` | 桌面視窗沒開，或連線簿開關被關掉 | 打開 LatticeTerm，確認「允許外部 AI 讀取並開啟儲存連線」是開的 |
 | `list_agent_sessions` 是空的 | 沒有分享任何背景工作階段 | 在 Agent Fleet 頁把工作階段的 MCP 權限改成「只能看」或「完全開放」 |
 | `ssh_run_command` 一直沒結果 | 桌面的核准卡片沒人按，兩分鐘後自動作廢 | 到 LatticeTerm 按允許或拒絕 |
