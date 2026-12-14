@@ -737,9 +737,8 @@ async fn mcp_remote_command_decide(
     sudo_password: Option<String>,
     use_saved_sudo_password: Option<bool>,
     app: AppHandle,
-    service: State<'_, Arc<mcp_desktop::DesktopService>>,
-    trust: State<'_, AppCommandTrust>,
 ) -> Result<Vec<mcp_desktop::PendingCommandView>, String> {
+    let service = app.state::<Arc<mcp_desktop::DesktopService>>();
     if let Some(password) = sudo_password {
         let password = zeroize::Zeroizing::new(password);
         if !approve || always == Some(true) || quiet_minutes.unwrap_or(0) != 0 {
@@ -758,8 +757,9 @@ async fn mcp_remote_command_decide(
             .pending_sudo_session(&operation_id)
             .ok_or_else(|| "這次 sudo 核准已失效。".to_string())?;
         let username = session.username.clone();
+        let credential_app = app.clone();
         let password = credential_call(move || {
-            let storage = app.state::<AppStorage>();
+            let storage = credential_app.state::<AppStorage>();
             let profile = storage
                 .lock()
                 .map_err(|_| "無法讀取連線設定。")?
@@ -794,6 +794,7 @@ async fn mcp_remote_command_decide(
         let (profile_id, label) = service
             .pending_command_profile(&operation_id)
             .ok_or_else(|| "這條連線已經中斷，沒辦法記住。".to_string())?;
+        let trust = app.state::<AppCommandTrust>();
         let mut guard = trust.lock().map_err(|error| error.to_string())?;
         guard.allow(&profile_id, &label)?;
         service.set_trusted_command_profiles(guard.profile_ids());
