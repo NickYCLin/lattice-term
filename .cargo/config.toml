@@ -1,0 +1,6 @@
+# Keep incremental builds and line information without full debug metadata.
+[profile.dev]
+debug = 1
+
+[profile.test]
+debug = 1
