@@ -4,6 +4,15 @@
 
 ---
 
+## [2026.12.16](https://github.com/NickYCLin/lattice-term/compare/v2026.12.14...v2026.12.16) (2026-12-15)
+
+
+### 🛠️ 問題修正
+
+* **ci:** 改用系統 Git 下載 macOS 建置相依套件 ([7e4e24d](https://github.com/NickYCLin/lattice-term/commit/7e4e24d80bb44394f7ce3d5a6e79203735480766))
+* **deps:** 更新發布工具以修正 CSS 選擇器解析漏洞 ([#457](https://github.com/NickYCLin/lattice-term/issues/457)) ([6364188](https://github.com/NickYCLin/lattice-term/commit/636418871bcce6ff11aa35f7c2e3d72e50782d0f))
+* **rdp:** 更新 IronRDP 以修補 RSA 計時側通道漏洞 ([5af2635](https://github.com/NickYCLin/lattice-term/commit/5af2635df223b431327f63ccde9ac06fd5533fd3))
+
 ## [2026.12.14](https://github.com/NickYCLin/lattice-term/compare/v2026.12.5...v2026.12.14) (2026-12-14)
 
 
