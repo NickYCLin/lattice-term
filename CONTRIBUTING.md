@@ -9,6 +9,23 @@ Thanks for helping build LatticeTerm. Security, portability, and truthful capabi
 3. Keep platform-specific code behind a small, documented interface.
 4. Add tests for validation, parsing, trust decisions, and failure paths.
 
+## Cargo 快取管理
+
+在工作目錄根目錄執行。開發與測試使用 `debug = 1`，保留增量編譯，發布設定維持原樣。
+
+| 指令 | 範圍 |
+| --- | --- |
+| `npm run clean:check` | 顯示目前磁碟可用空間、快取用量與自動清理候選，不刪檔 |
+| `npm run clean:build` | 清理目前工作目錄的受管快取 |
+| `npm run clean:all` | 清理同一 Git 儲存庫所有未鎖定工作目錄的受管快取，包括近期使用的快取 |
+| `node scripts/build-cache.mjs auto` | 依下列規則清理，可由個人排程執行 |
+
+合計達 30 GiB 時在輸出中提醒。超過 50 GiB 時，從最後寫入時間最早的目錄開始回收，目標為 30 GiB 以下。附加工作目錄的受管快取連續七天沒有寫入時，即使總量低也會清理。主工作目錄不適用七天規則。這是執行當下的檢查，並無磁碟硬性配額。
+
+工具僅管理桌面程式、三個 Rust 元件與更新簽章工具標準 `target/{debug,release}` 下的 `incremental`、`deps`、`build`、`.fingerprint`。請勿把個人檔案存進這四類目錄。用量依檔案長度估算，硬連結可能重複計算。自訂 target 路徑、跨平台編譯子目錄、安裝包與最終執行檔均不在清理範圍內。
+
+請在建置和測試停止後清理。工具會檢查程序、Cargo 標記、Git 追蹤狀態和連結，遇到忙碌或異常路徑會跳過或停止。清理後首次建置需要重新編譯。個人排程由各自電腦設定，安裝專案不會建立排程。
+
 ## Commit 訊息規範
 
 所有 commit 都必須使用繁體中文描述異動，並採用以下結構：
