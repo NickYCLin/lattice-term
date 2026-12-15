@@ -13,6 +13,9 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "clean:check": "node scripts/build-cache.mjs check",
+    "clean:build": "node scripts/build-cache.mjs build",
+    "clean:all": "node scripts/build-cache.mjs all",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && npm run bundle:check",
