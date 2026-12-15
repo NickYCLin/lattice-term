@@ -8,6 +8,7 @@ use base64::Engine as _;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder as _};
 use ironrdp::client::config::{ConfigBuilder, Destination};
+use ironrdp::client::output_channel::output_channel;
 use ironrdp::client::rdp::{
     AutoReconnectDecision, RdpClient, RdpInputEvent, RdpInputSender, RdpOutputEvent,
 };
@@ -18,7 +19,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines, Stdin, Stdout};
-use tokio::sync::mpsc;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -235,14 +235,15 @@ async fn run_session(
         .and_then(normalize_fingerprint);
     let observed_certificate = Arc::new(Mutex::new(None::<(String, String)>));
     let observed_for_callback = Arc::clone(&observed_certificate);
-    let callback: CertificateValidationCallback = Arc::new(move |der, validation_error| {
-        validate_certificate_pin(
-            approved.as_deref(),
-            der,
-            validation_error.to_string(),
-            &observed_for_callback,
-        )
-    });
+    let callback: CertificateValidationCallback =
+        Arc::new(move |der, _endpoint, validation_error| {
+            validate_certificate_pin(
+                approved.as_deref(),
+                der,
+                validation_error.to_string(),
+                &observed_for_callback,
+            )
+        });
 
     let mut builder = ConfigBuilder::new()
         .with_destination(Destination::from_parts(settings.hostname, settings.port))
@@ -274,7 +275,7 @@ async fn run_session(
         builder = builder.with_rdpdr(staging.is_some());
     }
     let config = builder.build().map_err(|error| error.to_string())?;
-    let (output_sender, mut output_receiver) = mpsc::channel::<RdpOutputEvent>(16);
+    let (output_sender, mut output_receiver) = output_channel(16);
     let client = RdpClient::new(config, output_sender).with_auto_reconnect(2);
     #[cfg(windows)]
     let client = if let Some(factory) = staging {

@@ -1,5 +1,9 @@
 # RDP 部署實機相容驗證
 
+## 2026-12-15 相依套件更新
+
+IronRDP 已固定至 [1b70ae7](https://github.com/Devolutions/IronRDP/commit/1b70ae72678ef913d451441e009a53c108b88839)，透過 SSPI 0.24 使用 rsa 0.10.0。上游 RDPDR 已處理查詢緩衝區，並以 NUL 結尾的 UTF-8 位元組傳送分享名稱。固定使用的 ASCII 名稱 LatticeDeploy 與原修正相容，因此移除本機副本。下方實機結果僅適用於當時的版本。
+
 ## 發現與修正
 
 第一次使用部署檔案通道時，Windows 主機的正常檔案資訊查詢觸發 `received filesystem IRP with trailing RDPDR data`，造成整條 RDP 連線結束。完整錯誤鏈顯示問題在 RDPDR；固定版本的 Query Information decoder 只讀取資訊類別，沒有消耗協定定義的 Length、保留欄位與 QueryBuffer。
