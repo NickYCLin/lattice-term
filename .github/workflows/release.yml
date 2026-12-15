@@ -244,6 +244,9 @@ jobs:
             assets: "*_x64.dmg *_x64.app.tar.gz*"
 
     runs-on: ${{ matrix.platform }}
+    # Use the same Git transport as macOS candidate CI for the RDP sidecar.
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: ${{ startsWith(matrix.platform, 'macos-') && 'true' || 'false' }}
 
     steps:
       - name: Check out released source

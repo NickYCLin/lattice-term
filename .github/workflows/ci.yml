@@ -24,6 +24,9 @@ jobs:
   verify-remote-text-macos:
     name: macOS remote text safety
     runs-on: macos-15
+    # Cargo's built-in Git transport rejects HTTP 103 when fetching IronRDP.
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
