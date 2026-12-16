@@ -4,6 +4,16 @@
 
 ---
 
+## [2026.12.17](https://github.com/NickYCLin/lattice-term/compare/v2026.12.16...v2026.12.17) (2026-12-16)
+
+
+### 🛠️ 問題修正
+
+* **codex:** 啟動前確認模型清單格式相容 ([c50c152](https://github.com/NickYCLin/lattice-term/commit/c50c1526f20fa9617e32f3634d2babe5a179beab))
+* **codex:** 補齊舊版必填的平行工具呼叫欄位 ([74216a7](https://github.com/NickYCLin/lattice-term/commit/74216a7038e23ba75fa9da20c570b07f12f18bf4))
+* **memory:** 修正 Windows 找不到 Claude 專案記憶 ([52e42b0](https://github.com/NickYCLin/lattice-term/commit/52e42b03048c7338e2473666835567995468b3e5))
+* **transcript:** 修正 Windows 漏讀另存的工具輸出 ([7266439](https://github.com/NickYCLin/lattice-term/commit/7266439608c740510f02fc7819f9c7129af77234))
+
 ## [2026.12.16](https://github.com/NickYCLin/lattice-term/compare/v2026.12.14...v2026.12.16) (2026-12-15)
 
 
