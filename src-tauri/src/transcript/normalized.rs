@@ -1514,12 +1514,14 @@ fn expand_result(source: &Path, call: &str, output: &str) -> String {
     };
     if !valid_id(name)
         || redact::forbidden(path)
-        || path.parent() != Some(root.as_path())
+        || !path.is_absolute()
+        || path.parent().map(dunce::simplified) != Some(dunce::simplified(&root))
         || !path
             .extension()
             .is_some_and(|ext| ext == "txt" || ext == "json")
         || root.canonicalize().ok().as_deref() != Some(root.as_path())
-        || path.canonicalize().ok().as_deref() != Some(path)
+        || path.canonicalize().ok().as_deref().map(dunce::simplified)
+            != Some(dunce::simplified(path))
     {
         return output.into();
     }
@@ -1970,6 +1972,10 @@ mod tests {
         let expanded = expand_result(&path, "tool-1", &marker);
         assert!(expanded.contains("[REDACTED]"));
         assert!(!expanded.contains("FAKE_PASSWORD"));
+        let sibling = dir.path().join("tool-1.txt");
+        fs::write(&sibling, "DO_NOT_READ").unwrap();
+        let other = marker.replace(output.to_str().unwrap(), sibling.to_str().unwrap());
+        assert_eq!(expand_result(&path, "tool-1", &other), other);
         let outside = dir.path().join("credentials.json");
         fs::write(&outside, "DO_NOT_READ").unwrap();
         let marker = format!(
