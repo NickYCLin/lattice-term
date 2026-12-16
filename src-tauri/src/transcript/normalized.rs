@@ -2149,8 +2149,9 @@ mod tests {
     }
     #[test]
     fn signature_only_gemini_and_encoded_tool_images_use_safe_records() {
+        let uri = reqwest::Url::from_file_path(std::env::temp_dir().join("fake.png")).unwrap();
         let (_dir, path) = fixture(&[
-            json!({"id":"a","type":"gemini","content":[{"thoughtSignature":"NEVER_SIGNATURE"},{"fileData":{"mimeType":"image/png","fileUri":"file:///synthetic/fake.png"}}],"toolCalls":[{"id":"c","name":"image","args":{},"result":[{"type":"image","mimeType":"image/png","data":"ZmFrZQ=="}]}]}),
+            json!({"id":"a","type":"gemini","content":[{"thoughtSignature":"NEVER_SIGNATURE"},{"fileData":{"mimeType":"image/png","fileUri":uri.as_str()}}],"toolCalls":[{"id":"c","name":"image","args":{},"result":[{"type":"image","mimeType":"image/png","data":"ZmFrZQ=="}]}]}),
         ]);
         let found = items(&path, TranscriptKind::Gemini);
         assert!(found

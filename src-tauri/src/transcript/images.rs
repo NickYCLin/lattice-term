@@ -803,8 +803,11 @@ mod tests {
 
     #[test]
     fn app_server_and_pty_user_attachment_formats_are_recognized() {
-        let path =
-            "/synthetic/chat-workspaces/old/agent-image-0123456789abcdef0123456789abcdef.png";
+        let path = if cfg!(windows) {
+            "C:/synthetic/chat-workspaces/old/agent-image-0123456789abcdef0123456789abcdef.png"
+        } else {
+            "/synthetic/chat-workspaces/old/agent-image-0123456789abcdef0123456789abcdef.png"
+        };
         for text in [
             format!("{ATTACHMENT_PREFIX}\"{path}\"{ATTACHMENT_SUFFIX}"),
             format!("<image name=[Image #1] path=\"{path}\">\n</image>"),
