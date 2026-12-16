@@ -256,6 +256,8 @@ fn entry(model: &ProxyModel, index: usize, instructions: &str) -> Value {
         "shell_type": "unified_exec",
         "visibility": "list",
         "supported_in_api": true,
+        // Codex 0.146.1 requires this flag. The proxy does not advertise this capability.
+        "supports_parallel_tool_calls": false,
         // Keep the proxy's order in the picker.
         "priority": i32::try_from(index + 1).unwrap_or(i32::MAX),
         "availability_nux": null,
@@ -460,6 +462,7 @@ mod tests {
         assert_eq!(entries[1]["priority"], 2);
         for entry in entries {
             assert_eq!(entry["visibility"], "list");
+            assert_eq!(entry["supports_parallel_tool_calls"], false);
             // Picking a model in `/model` must not switch reasoning off.
             assert_eq!(entry["default_reasoning_level"], "medium");
             assert!(entry["supported_reasoning_levels"]
