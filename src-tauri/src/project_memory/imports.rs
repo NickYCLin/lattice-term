@@ -173,7 +173,8 @@ pub fn collect(
         match definition {
             "claude" => {
                 if let Some(project) = &ctx.project {
-                    let slug = project
+                    // Claude derives the folder from the ordinary Windows path.
+                    let slug = dunce::simplified(project)
                         .to_string_lossy()
                         .chars()
                         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
