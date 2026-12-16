@@ -22,6 +22,13 @@ fn main() {
         ["--profile", "capability", "debug", "prompt-input", "probe"]
     );
     let root = std::env::current_dir().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("config.toml")).unwrap(),
+        "model_catalog_json = \"models.json\"\n"
+    );
+    let sample = std::fs::read_to_string(root.join("models.json")).unwrap();
+    assert!(sample.contains(r#""slug":"latticeterm-probe""#));
+    assert!(sample.contains(r#""supports_parallel_tool_calls":false"#));
     for name in [
         "CODEX_HOME",
         "HOME",

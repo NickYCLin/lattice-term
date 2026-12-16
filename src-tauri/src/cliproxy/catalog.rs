@@ -106,6 +106,22 @@ fn probe_layered_profiles(
         .prefix("lt-profile-probe-")
         .tempdir()
         .ok()?;
+    // Profile support alone does not mean this CLI accepts our catalog schema.
+    // Exercise the same serializer before contacting the proxy.
+    let sample = catalog(&[ProxyModel {
+        id: "latticeterm-probe".into(),
+        owned_by: None,
+    }]);
+    std::fs::write(
+        root.path().join("models.json"),
+        serde_json::to_vec(&sample).ok()?,
+    )
+    .ok()?;
+    std::fs::write(
+        root.path().join("config.toml"),
+        "model_catalog_json = \"models.json\"\n",
+    )
+    .ok()?;
     std::fs::write(
         root.path().join("capability.config.toml"),
         format!("developer_instructions = \"{PROFILE_PROBE_MARKER}\"\n"),
