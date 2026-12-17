@@ -56,6 +56,75 @@ fn installed_by_npm(path: &Path, package: &str) -> bool {
         .is_some_and(|dir| dir.join("node_modules").join(package).is_dir())
 }
 
+#[cfg(windows)]
+fn winget_codex(id: &str, path: &Path) -> bool {
+    if id != "codex" {
+        return false;
+    }
+    // find_executable resolves the WinGet Links symlink to its portable package.
+    let Some(package) = path.parent() else {
+        return false;
+    };
+    package.file_name().is_some_and(|name| {
+        name.eq_ignore_ascii_case("OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe")
+    }) && package
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("Packages"))
+        && package
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("WinGet"))
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+}
+
+#[cfg(windows)]
+fn winget_command(action: &str) -> Result<(PathBuf, Vec<String>), String> {
+    let exe = crate::agent::find_executable("winget.exe")
+        .ok_or_else(|| "找不到 WinGet，請確認已安裝應用程式安裝程式。".to_string())?;
+    let mut args = vec![
+        action,
+        "--id",
+        "OpenAI.Codex",
+        "--exact",
+        "--source",
+        "winget",
+        "--disable-interactivity",
+    ];
+    if action == "show" {
+        args.push("--versions");
+    }
+    Ok((exe, args.into_iter().map(String::from).collect()))
+}
+
+#[cfg(windows)]
+fn winget_version(output: &str) -> Option<[u64; 3]> {
+    output.lines().filter_map(|line| version(line.trim())).max()
+}
+
+#[cfg(windows)]
+async fn winget_latest() -> Option<[u64; 3]> {
+    let (exe, args) = winget_command("show").ok()?;
+    let mut command = tokio::process::Command::new(exe);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x08000000)
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(20), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    winget_version(&String::from_utf8_lossy(&output.stdout))
+}
+
 /// Program and arguments that update this CLI the same way it was installed.
 fn update_command(id: &str, installed: Option<&Path>) -> Result<(PathBuf, Vec<String>), String> {
     let definition = crate::agent::install_definition(id);
@@ -71,6 +140,10 @@ fn update_command(id: &str, installed: Option<&Path>) -> Result<(PathBuf, Vec<St
     let (Some(path), Some(package)) = (installed, package(id)) else {
         return npm();
     };
+    #[cfg(windows)]
+    if winget_codex(id, path) {
+        return winget_command("upgrade");
+    }
     if installed_by_npm(path, package) {
         return npm();
     }
@@ -163,6 +236,18 @@ pub async fn check() -> Result<Vec<CliUpdate>, String> {
             let Some(current) = result.current_version.as_deref().and_then(version) else {
                 return result;
             };
+            #[cfg(windows)]
+            if winget_codex(&definition.id, Path::new(&path)) {
+                if let Some(latest @ [major, minor, patch]) = winget_latest().await {
+                    result.latest_version = Some(format!("{major}.{minor}.{patch}"));
+                    result.status = if latest > current {
+                        "available"
+                    } else {
+                        "current"
+                    };
+                }
+                return result;
+            }
             // Fixed public package names only; no account data or local paths
             // are sent to the registry, and no npm configuration is read.
             let response = client
@@ -330,6 +415,28 @@ pub async fn update(id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn winget_codex_uses_its_own_stable_channel() {
+        let exe = Path::new(
+            r"C:\WinGet\Packages\OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe\codex-x86_64-pc-windows-msvc.exe",
+        );
+        assert!(winget_codex("codex", exe));
+        assert!(!winget_codex("claude", exe));
+        assert!(!winget_codex("codex", Path::new(r"C:\npm\codex.cmd")));
+        assert!(!winget_codex(
+            "codex",
+            Path::new(r"C:\WindowsApps\OpenAI.Codex\codex.exe")
+        ));
+        assert_eq!(
+            winget_version(
+                "Codex CLI [OpenAI.Codex]\r\n版本\r\n---\r\n0.9.0\r\n0.11.0-beta\r\n0.10.0\r\n"
+            ),
+            Some([0, 10, 0])
+        );
+        assert_eq!(winget_version("error 1.2.3"), None);
+    }
 
     #[test]
     fn parses_real_cli_output_without_treating_previews_as_stable() {
