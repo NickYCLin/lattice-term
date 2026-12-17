@@ -572,7 +572,7 @@ impl McpServer {
             }
             Err(ToolError::Attachment(failure)) => tool_result(
                 json!({
-                    "error": "Could not attach to the LatticeTerm background service. See attachmentError for the failure stage.",
+                    "error": failure.message(),
                     "code": super::error_code::DAEMON_UNAVAILABLE,
                     "attachmentError": failure,
                 }),
@@ -1205,7 +1205,11 @@ impl McpServer {
             }
             Err(failure) => failure,
         };
-        if !self.auto_start || self.start_attempted.swap(true, Ordering::Relaxed) {
+        // A second daemon cannot take ownership of an existing protected pipe.
+        if failure.pipe_access_denied()
+            || !self.auto_start
+            || self.start_attempted.swap(true, Ordering::Relaxed)
+        {
             return Err(failure);
         }
         if super::client::spawn_daemon(&self.paths).is_err() {
@@ -2118,6 +2122,17 @@ struct AttachFailure {
 }
 
 impl AttachFailure {
+    fn pipe_access_denied(&self) -> bool {
+        cfg!(windows) && self.stage == "socket_connect" && self.errno == Some(5)
+    }
+
+    fn message(&self) -> &'static str {
+        if self.pipe_access_denied() {
+            return "Windows denied access to the LatticeTerm pipe. Check that the client and daemon use the same account and elevation. After saving work and exiting the desktop and daemon, start lattice-term.exe --standard-user from a non-elevated terminal for a standard MCP client.";
+        }
+        "Could not attach to the LatticeTerm background service. See attachmentError for the failure stage."
+    }
+
     fn stage(stage: &'static str) -> Self {
         Self {
             stage,

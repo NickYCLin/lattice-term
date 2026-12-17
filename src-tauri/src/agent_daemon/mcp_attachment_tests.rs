@@ -1,5 +1,17 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn only_pipe_access_denied_suggests_matching_elevation() {
+    let error = std::io::Error::from_raw_os_error(5);
+    let denied = AttachFailure::io("socket_connect", &error);
+    assert!(denied.pipe_access_denied());
+    assert!(denied.message().contains("--standard-user"));
+    assert!(!AttachFailure::io("credential_access", &error).pipe_access_denied());
+    let missing = std::io::Error::from_raw_os_error(2);
+    assert!(!AttachFailure::io("socket_connect", &missing).pipe_access_denied());
+}
+
 #[test]
 fn attachment_diagnostics_only_expose_stage_kind_and_numeric_errno() {
     for stage in [

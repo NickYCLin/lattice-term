@@ -18,7 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 // Older installers may replay the legacy flag from a successful elevation.
-// Use a distinct pending guard so the first update into this fix can elevate.
+// Neither a stale guard nor an earlier opt-in should elevate future restarts.
+const ELEVATED: &str = "--elevated";
 const LEGACY_ATTEMPTED: &str = "--latticeterm-elevation-attempted";
 const ATTEMPTED: &str = "--latticeterm-elevation-pending";
 
@@ -34,7 +35,10 @@ fn restart_arguments(arguments: &[OsString]) -> Vec<OsString> {
     arguments
         .iter()
         .enumerate()
-        .filter(|(index, argument)| *index == 0 || !is_elevation_argument(argument))
+        .filter(|(index, argument)| {
+            *index == 0
+                || !(is_elevation_argument(argument) || (*index == 1 && *argument == ELEVATED))
+        })
         .map(|(_, argument)| argument.clone())
         .collect()
 }
@@ -125,14 +129,18 @@ fn elevated() -> Result<bool, String> {
     Ok(information.TokenIsElevated != 0)
 }
 
-fn elevation_required(is_elevated: bool, attempted: bool) -> Result<bool, String> {
+fn elevation_required(is_elevated: bool, arguments: &[OsString]) -> Result<bool, String> {
+    let first = arguments.first().map(OsString::as_os_str);
+    if is_elevated && first == Some(OsStr::new("--standard-user")) {
+        return Err("請從一般權限的終端機使用 --standard-user 啟動 LatticeTerm。".into());
+    }
     if is_elevated {
         return Ok(false);
     }
-    if attempted {
+    if has_pending_elevation(arguments) {
         return Err("Windows 未授予管理員權限，已停止啟動，避免重複詢問。".into());
     }
-    Ok(true)
+    Ok(first == Some(OsStr::new(ELEVATED)))
 }
 
 struct ComApartment;
@@ -144,7 +152,7 @@ impl Drop for ComApartment {
 }
 
 pub fn ensure_elevated(arguments: &[OsString]) -> Result<bool, String> {
-    if !elevation_required(elevated()?, has_pending_elevation(arguments))? {
+    if !elevation_required(elevated()?, arguments)? {
         return Ok(false);
     }
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -203,28 +211,39 @@ mod tests {
     use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
     #[test]
-    fn requests_elevation_once_and_never_falls_back_silently() {
-        assert_eq!(elevation_required(false, false), Ok(true));
-        assert_eq!(elevation_required(true, false), Ok(false));
-        assert_eq!(elevation_required(true, true), Ok(false));
-        assert!(elevation_required(false, true).is_err());
+    fn standard_launches_never_request_uac() {
+        assert_eq!(elevation_required(false, &[]), Ok(false));
+        for flag in [
+            "--desktop-autostart",
+            "--mcp-desktop",
+            "--standard-user",
+            LEGACY_ATTEMPTED,
+        ] {
+            assert_eq!(elevation_required(false, &[flag.into()]), Ok(false));
+        }
+        assert_eq!(
+            elevation_required(false, &["file".into(), ELEVATED.into()]),
+            Ok(false)
+        );
+        assert!(elevation_required(true, &["--standard-user".into()]).is_err());
+        assert!(elevation_required(false, &["--standard-user".into(), ATTEMPTED.into()]).is_err());
     }
 
     #[test]
-    fn legacy_updater_arguments_get_a_fresh_elevation_attempt() {
-        let arguments = vec![LEGACY_ATTEMPTED.into(), "--desktop-autostart".into()];
-        assert_eq!(
-            elevation_required(false, has_pending_elevation(&arguments)),
-            Ok(true),
-        );
-        let pending = vec![ATTEMPTED.into()];
-        assert!(elevation_required(false, has_pending_elevation(&pending)).is_err());
+    fn requests_elevation_once_and_never_falls_back_silently() {
+        assert_eq!(elevation_required(false, &[ELEVATED.into()]), Ok(true));
+        assert_eq!(elevation_required(true, &[ELEVATED.into()]), Ok(false));
+        let pending = [ELEVATED.into(), ATTEMPTED.into()];
+        assert!(elevation_required(false, &pending).is_err());
+        assert_eq!(elevation_required(true, &pending), Ok(false));
+        assert!(elevation_required(false, &[ATTEMPTED.into()]).is_err());
     }
 
     #[test]
     fn updater_and_restart_drop_consumed_guards_but_keep_launch_arguments() {
         let arguments: Vec<OsString> = [
             "lattice-term.exe",
+            ELEVATED,
             LEGACY_ATTEMPTED,
             "--desktop-autostart",
             ATTEMPTED,
@@ -245,10 +264,7 @@ mod tests {
             ],
         );
         assert_eq!(restart_arguments(&restarted), restarted);
-        assert_eq!(
-            elevation_required(false, has_pending_elevation(&restarted[1..])),
-            Ok(true),
-        );
+        assert_eq!(elevation_required(false, &restarted[1..]), Ok(false),);
     }
 
     #[test]
