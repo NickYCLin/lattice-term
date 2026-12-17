@@ -957,6 +957,103 @@ async fn mcp_adapter_remote_tools_obey_desktop_scope_revocation_and_disconnect()
         json!([])
     );
 
+    // The desktop can share a book before the first SSH session exists.
+    desktop
+        .send(&[Frame::Request {
+            id: 100,
+            body: Request::DesktopGrants { targets: vec![] },
+        }])
+        .await;
+    assert!(matches!(
+        desktop.read().await,
+        Frame::Response {
+            id: 100,
+            ok: true,
+            ..
+        }
+    ));
+    let listing = tokio::spawn({
+        let adapter = Arc::clone(&adapter);
+        async move {
+            adapter_tool(
+                &adapter,
+                101,
+                "list_saved_connections",
+                json!({"query":"EDGE_01"}),
+            )
+            .await
+        }
+    });
+    let Frame::Request {
+        id,
+        body:
+            Request::DesktopInvoke {
+                operation: DesktopOperation::ListSavedConnections,
+                ..
+            },
+    } = desktop.read().await
+    else {
+        panic!("expected a connection book request");
+    };
+    desktop
+        .send(&[Frame::Response {
+            id,
+            ok: true,
+            error: None,
+            result: json!({"connections":[
+            {"id":"other","name":"Other"},
+            {"id":"saved","name":"Test","protocol":"ssh","tags":["edge_01"],"connected":false}
+        ],"truncated":false}),
+        }])
+        .await;
+    let listing = listing.await.unwrap();
+    let cards = listing["result"]["structuredContent"]["connections"]
+        .as_array()
+        .unwrap();
+    assert_eq!(cards.len(), 1);
+    let profile = cards[0]["id"].clone();
+    let opening = tokio::spawn({
+        let adapter = Arc::clone(&adapter);
+        async move {
+            adapter_tool(
+                &adapter,
+                102,
+                "connect_saved_connection",
+                json!({"profileId":profile,"requestId":"open-once"}),
+            )
+            .await
+        }
+    });
+    let Frame::Request {
+        id,
+        body:
+            Request::DesktopInvoke {
+                operation:
+                    DesktopOperation::ConnectSaved {
+                        profile_id,
+                        request_id,
+                    },
+                ..
+            },
+    } = desktop.read().await
+    else {
+        panic!("expected a saved login request");
+    };
+    assert_eq!(profile_id, "saved");
+    assert_eq!(request_id, "open-once");
+    desktop
+        .send(&[Frame::Response {
+            id,
+            ok: true,
+            error: None,
+            result: json!({"connected":true,"targetId":"target-adapter"}),
+        }])
+        .await;
+    assert_eq!(
+        opening.await.unwrap()["result"]["structuredContent"]["targetId"],
+        "target-adapter"
+    );
+
     desktop
         .send(&[Frame::Request {
             id: 2,

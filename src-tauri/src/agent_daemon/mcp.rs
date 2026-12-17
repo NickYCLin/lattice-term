@@ -787,6 +787,27 @@ impl McpServer {
         if value.contains_key("type") {
             return Err(ToolError::Invalid("type is not a tool argument".into()));
         }
+        // Filter only the shared view, keeping the wire operation compatible
+        // with older desktops and avoiding searches over private endpoints.
+        let query = if name == "list_saved_connections" {
+            match value.remove("query") {
+                None => None,
+                Some(Value::String(q))
+                    if !q.trim().is_empty()
+                        && q.chars().count() <= 256
+                        && !q.chars().any(char::is_control) =>
+                {
+                    Some(q.trim().to_lowercase())
+                }
+                _ => {
+                    return Err(ToolError::Invalid(
+                        "Expected a nonempty query of at most 256 characters".into(),
+                    ))
+                }
+            }
+        } else {
+            None
+        };
         value.insert("type".into(), json!(kind));
         let operation =
             serde_json::from_value::<crate::mcp_desktop::DesktopOperation>(Value::Object(value))
@@ -815,6 +836,22 @@ impl McpServer {
             self.prepare_desktop(&connection).await?;
         }
         match connection.request(Request::DesktopCall { operation }).await {
+            Ok(mut result) => {
+                if let (Some(query), Some(entries)) = (
+                    query,
+                    result.get_mut("connections").and_then(Value::as_array_mut),
+                ) {
+                    entries.retain(|entry| {
+                        let matches = |s: &str| s.to_lowercase().contains(&query);
+                        entry["name"].as_str().is_some_and(matches)
+                            || entry["group"].as_str().is_some_and(matches)
+                            || entry["tags"].as_array().is_some_and(|tags| {
+                                tags.iter().filter_map(Value::as_str).any(matches)
+                            })
+                    });
+                }
+                Ok(result)
+            }
             // A service too old to parse the operation closes the connection
             // instead of answering; that is not the service having stopped.
             Err(message)
@@ -824,7 +861,7 @@ impl McpServer {
             {
                 Err(ToolError::Failed(BACKGROUND_SERVICE_OUTDATED.into()))
             }
-            other => other.map_err(ToolError::from),
+            Err(message) => Err(ToolError::from(message)),
         }
     }
 
@@ -1348,7 +1385,8 @@ disables automatic prompting; regranting control does not restore it. Complete r
 reports are exempt, but split or unknown replies conservatively invalidate the profile. Reading and \
 session cancellation remain separately authorized. Do not automatically restart, retry, or rewrite rejected text. \
 For remote work call list_authorized_connections first. If the saved target is offline, call \
-list_saved_connections and connect_saved_connection with its profileId and a fresh requestId; \
+list_saved_connections with query set to one name or tag at a time. An error or truncated list does not prove absence. \
+Use connect_saved_connection with the matching id as profileId and a fresh requestId; \
 reuse that requestId after a lost reply. The default local adapter starts the daemon and desktop on demand. \
 Only a live desktop can grant SSH/SFTP scopes; \
 never request credentials, bypass host trust, or treat saved logins as permission. SSH runs approved plans \
@@ -2060,7 +2098,7 @@ fn desktop_tool_definitions() -> Vec<Value> {
         ("list_authorized_connections", "List connections and explicitly shared desktopAgent PTYs or desktopChat conversations in the live LatticeTerm desktop. Desktop agents are never shared automatically. Remote connections are shared automatically; a reconnection gets a new targetId, so call this again instead of asking the user to grant anything. For Lattice Remote, input exists only when the host computer allows control, and Fleet only when the host shares its Fleet workspace, both set on the host in its own device-sharing settings; the controlling side cannot turn them on, and applying them there restarts the share (LatticeTerm reconnects by itself when the pairing code is saved). No hosts, usernames, credentials or command text.", json!({}), vec![], true, false),
         ("desktop_agent", "Inspect, read or prompt an explicitly shared existing desktop Agent Fleet session, including CLIProxyAPI. targetId must come from list_authorized_connections with backend desktopAgent. Does not launch or resume a conversation. State exposes identity and launch configuration provenance, not credentials. Reading needs fleetRead; prompting always needs fleetControl (in AI Agent Fleet set the session MCP access to Full access). Prompt mode now (default) requires official idle/done or a verified first-turn prompt, with no unfinished human input or queue. Mode queue accepts while working, editing or already queued; delivery waits for official idle/done and no human draft, in order. State queuedPrompts and prompt result queued report pending count. Revoking control cancels pending MCP prompts. Action reconcile rechecks official rollout and terminal state when a session is idle but not ready; it never types into the CLI, forks, or closes the session, and needs fleetControl. Reuse requestId after an uncertain result; identical retries do not enqueue twice. Closing the desktop ends access; never replace its conversation automatically.", json!({"targetId":id,"action":{"oneOf":[{"type":"object","properties":{"kind":{"const":"state"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"read"},"cursor":{"type":"integer","minimum":0},"maxBytes":{"type":"integer","minimum":1,"maximum":65536}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"prompt"},"text":{"type":"string","minLength":1,"maxLength":16000},"requestId":id,"mode":{"type":"string","enum":["now","queue"],"default":"now"}},"required":["kind","text","requestId"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"reconcile"}},"required":["kind"],"additionalProperties":false}]}}), vec!["targetId","action"], false, true),
         ("desktop_chat", "Read or send text to an explicitly shared existing standalone chat. Discover backend desktopChat in list_authorized_connections. State needs fleetObserve, paged read needs fleetRead, send needs fleetControl. Reuse requestId after an uncertain result. Preserves the original thread, provider, model and account; never creates a replacement, changes approval policy or accepts approvals. Busy, pending approval, draft, archived or changed configuration rejects sending. Closing/reloading the desktop revokes access.", json!({"targetId":id,"action":{"oneOf":[{"type":"object","properties":{"kind":{"const":"state"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"read"},"before":{"type":["string","null"],"maxLength":128}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"send"},"text":{"type":"string","minLength":1,"maxLength":16384},"requestId":id},"required":["kind","text","requestId"],"additionalProperties":false}]}}), vec!["targetId","action"], false, true),
-        ("list_saved_connections", "List saved connection names while connection-book sharing is enabled. No hosts, accounts or credentials. The default local adapter opens LatticeTerm and its background service as needed. An open entry includes targetId; otherwise pass its id as profileId to connect_saved_connection.", json!({}), vec![], true, false),
+        ("list_saved_connections", "Find shared saved cards including offline entries. Prefer query with a single name, group or tag, retry aliases separately. No private host, account or credential lookup. Errors or truncated results do not prove absence. Use targetId if available, otherwise pass id as profileId to connect_saved_connection.", json!({"query":{"type":"string","minLength":1,"maxLength":256,"description":"Optional case-insensitive substring of a saved name, group or individual tag."}}), vec![], true, false),
         ("read_saved_connection_credential", "Read one saved connection's endpoint, account and secret only when the owner explicitly enabled MCP credential access for that exact endpoint in the desktop. profileId must come from list_saved_connections. Works offline without connecting to the host, so firewalls do not prevent lookup. The response exposes the secret to this model and its conversation history: use only when the user requests the login, never echo, log or persist it unnecessarily. Missing authorization, a locked store or an endpoint change requires desktop action. Never bypass this restriction by reading application files or OS credential stores.", json!({"profileId":id}), vec!["profileId"], true, false),
         ("connect_saved_connection", "Open one saved SSH, SFTP, RDP, VNC or Lattice Remote connection using the desktop's saved password or pairing code. profileId comes from list_saved_connections; never supply hosts or credentials. Uses the saved SSH jump route when configured for SSH, SFTP, RDP or VNC, without MCP credential-read access. Reuses an existing live connection, respects paused MCP access, and returns targetId plus connection scopes and roots. Private-key login, RDP domain context, missing credentials and unverified or changed host identities still need the desktop. Reuse requestId after a lost reply; never blindly repeat an unknown outcome with a new ID.", json!({"profileId":id,"requestId":id}), vec!["profileId","requestId"], false, false),
         ("get_host_metrics", "Read the fixed Linux metrics probe for an authorized live SSH connection. Cannot accept commands. A host that does not report Linux /proc data answers with code \"unsupported\"; that will not change on a retry.", json!({"targetId":id}), vec!["targetId"], true, false),
@@ -2860,6 +2898,50 @@ mod tests {
         });
         result.unwrap();
         (connection, peer)
+    }
+
+    #[tokio::test]
+    async fn saved_query_filters_shared_cards_without_changing_the_desktop_request() {
+        let (connection, mut daemon) = greeted(Some(&["listSavedConnections"])).await;
+        let (_dir, server) = connected_test_server(&connection).await;
+        let card = json!({"id":"card","name":"example.test","group":"QA","tags":["edge_01"],"connected":false});
+        for query in [" EXAMPLE.test ", "EDGE_01", "qa", "card"] {
+            let server = Arc::clone(&server);
+            let call = tokio::spawn(async move {
+                server
+                    .handle(
+                        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                            "name":"list_saved_connections","arguments":{"query":query}
+                        }}),
+                    )
+                    .await
+                    .unwrap()
+            });
+            let request = read_test_message(&mut daemon).await;
+            assert_eq!(
+                request["body"]["operation"],
+                json!({"type":"listSavedConnections"})
+            );
+            write_line(
+                daemon.get_mut(),
+                &json!({"kind":"response","id":request["id"],"ok":true,
+                "result":{"connections":[{"name":"other"},card],"truncated":true}}),
+            )
+            .await
+            .unwrap();
+            let reply = call.await.unwrap();
+            let result = &reply["result"]["structuredContent"];
+            assert_eq!(result["truncated"], true);
+            assert_eq!(
+                result["connections"],
+                if query == "card" {
+                    json!([])
+                } else {
+                    json!([card])
+                }
+            );
+        }
+        connection.lost();
     }
 
     #[tokio::test]

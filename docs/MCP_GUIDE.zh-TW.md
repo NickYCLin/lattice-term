@@ -425,6 +425,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 **G. 找使用者存的連線**
 
 `list_saved_connections` 會列出連線簿每一筆的名稱、群組、標籤、環境、協定，以及有沒有連線。
+找特定卡片時可傳 `{"query":"edge_01"}`，比對已分享的名稱、群組或單個標籤，忽略大小寫且可只輸入部分文字。名稱與別名請分開查詢。搜尋範圍是桌面回傳的前 500 筆，若 `truncated` 為 true 或工具回報錯誤，無法據此判定卡片不存在。
 已連線的項目附有 `targetId`，可直接用在遠端工具。沒連線時呼叫：
 
 ```json
@@ -454,7 +455,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 | `send_agent_prompt` | `sessionId`、`text`、`mode`、`requestId` | 送文字指示給 CLI |
 | `cancel_agent_task` | `sessionId`、`scope`（`turn`／`queue`／`session`）、`requestId` | 中斷回合、清佇列、結束工作階段 |
 | `list_authorized_connections` | 無 | 目前開放的連線：`id`（即 `targetId`）、`backend`、`scopes`、`plans`、`roots`、`connected` |
-| `list_saved_connections` | 無 | 連線簿名稱與連線狀態 |
+| `list_saved_connections` | 可選 `query` | 依名稱、群組或標籤搜尋連線卡片與連線狀態 |
 | `connect_saved_connection` | `profileId`、`requestId` | 使用保存的登入資料開啟連線 |
 | `get_host_metrics` | `targetId` | Linux 主機 CPU、記憶體、磁碟等數值 |
 | `ssh_exec_job` | `targetId`、`planId`、`requestId` | 執行使用者預先核准的具名指令 |
