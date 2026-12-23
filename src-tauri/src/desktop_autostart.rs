@@ -2,6 +2,11 @@ use std::path::{Path, PathBuf};
 
 const ARGUMENT: &str = "--desktop-autostart";
 
+#[cfg(any(windows, test))]
+pub fn is_login_launch(first_argument: Option<&std::ffi::OsStr>) -> bool {
+    first_argument == Some(std::ffi::OsStr::new(ARGUMENT))
+}
+
 fn launch_command(program: &Path) -> Result<String, String> {
     let path = program
         .to_str()
@@ -205,6 +210,19 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_login_launches_start_minimized() {
+        assert!(is_login_launch(Some(ARGUMENT.as_ref())));
+        assert!(!is_login_launch(None));
+        for other in [
+            "--mcp-desktop",
+            "--standard-user",
+            "--desktop-autostart-extra",
+        ] {
+            assert!(!is_login_launch(Some(other.as_ref())));
+        }
+    }
+
     #[test]
     fn desktop_entry_is_separate_from_the_background_service() {
         let command = launch_command(Path::new("C:/Apps/Lattice Term/lattice-term.exe")).unwrap();

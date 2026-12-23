@@ -6457,6 +6457,11 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
         |app, arguments, _working_directory| {
+            #[cfg(windows)]
+            if desktop_autostart::is_login_launch(arguments.get(1).map(|arg| arg.as_ref())) {
+                // A delayed Run entry must not restore or hide an existing window.
+                return;
+            }
             if arguments.iter().any(|argument| argument == "--mcp-desktop") {
                 agent_daemon::client::start_desktop_bridge(app.clone());
                 return;
@@ -6510,7 +6515,12 @@ pub fn run() {
         .setup(|app| {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
-                crate::window_fit::install(window);
+                crate::window_fit::install(window.clone());
+                if desktop_autostart::is_login_launch(std::env::args_os().nth(1).as_deref()) {
+                    if let Err(error) = window.minimize() {
+                        eprintln!("Could not minimize LatticeTerm at login: {error}");
+                    }
+                }
             }
             // Connection data belongs beside the app's other data, not next to
             // the executable, so it survives an update and follows the user
