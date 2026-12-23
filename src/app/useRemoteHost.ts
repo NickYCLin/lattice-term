@@ -117,6 +117,8 @@ async function core() {
 
 export function useRemoteHost(autoStandby = false): RemoteHostApi {
   const [hydrated, setHydrated] = useState(false);
+  const [initializationFailed, setInitializationFailed] = useState(false);
+  const [initializationAttempt, retryInitialization] = useState(0);
   const [configuring, setConfiguring] = useState(false);
   const [configuration, setConfiguration] = useState(() =>
     loadRemoteHostSettings(window.localStorage),
@@ -165,6 +167,15 @@ export function useRemoteHost(autoStandby = false): RemoteHostApi {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!autoStandby || !initializationFailed) return;
+    const timer = setTimeout(() => {
+      setInitializationFailed(false);
+      retryInitialization((attempt) => attempt + 1);
+    }, 5_000);
+    return () => clearTimeout(timer);
+  }, [autoStandby, initializationFailed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -310,15 +321,16 @@ export function useRemoteHost(autoStandby = false): RemoteHostApi {
             setDeviceIdError(null);
           }
           setStatus(reconciled);
+          setHydrated(true);
           hydrating = false;
           closedDuringHydration.clear();
         }
       } catch {
         hydrating = false;
         closedDuringHydration.clear();
-        // Browser preview has no native Agent process.
-      } finally {
-        if (!cancelled) setHydrated(true);
+        // Unknown state is not an idle host. Configuring now could disconnect
+        // an existing viewer. Only desktop standby retries initialization.
+        if (!cancelled) setInitializationFailed(true);
       }
     }
 
@@ -327,7 +339,7 @@ export function useRemoteHost(autoStandby = false): RemoteHostApi {
       cancelled = true;
       for (const dispose of disposers) dispose();
     };
-  }, [disableSavedPairingCodeReuse]);
+  }, [disableSavedPairingCodeReuse, initializationAttempt]);
 
   const start = useCallback(async (request: RemoteHostStartRequest) => {
     if (startPending.current)

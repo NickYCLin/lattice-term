@@ -94,6 +94,49 @@ afterEach(() => {
   backend.afterListen = undefined;
 });
 describe("automatic Remote standby", () => {
+  it("rechecks an unknown host before taking over at login", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(globalThis, "localStorage", {
+      value: storage(),
+      configurable: true,
+    });
+    const existing = { ...ready, deviceId: "123456789" };
+    backend.invoke
+      .mockRejectedValueOnce(new Error("not ready"))
+      .mockRejectedValueOnce(new Error("still starting"))
+      .mockResolvedValue(existing);
+    let api: RemoteHostApi | undefined;
+    function Harness() {
+      api = useRemoteHost(true);
+      return null;
+    }
+    const root = createRoot(hookContainer());
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_999);
+    });
+    expect(backend.invoke.mock.calls).toEqual([["remote_host_status"]]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(api?.status).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(api?.status).toEqual(existing);
+    expect(api?.deviceId).toBe(existing.deviceId);
+    expect(backend.invoke.mock.calls).toEqual([
+      ["remote_host_status"],
+      ["remote_host_status"],
+      ["remote_host_status"],
+    ]);
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it("persists explicit grants but never a pairing password", () => {
     const store = storage();
     const request = {
