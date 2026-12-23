@@ -1,21 +1,26 @@
 //! Tauri bridge for the isolated Lattice RDP engine.
 //!
-//! The password is written once to the child process stdin. It is never placed
+//! The password is written once to a private pipe (in memory on mobile). It is never placed
 //! in process arguments, session state, events, or logs.
 
 #[path = "rdp_staging.rs"]
 mod staging;
 pub(crate) use staging::valid_name as valid_staging_name;
 
+#[cfg(not(mobile))]
+use crate::sidecar::{boxed_sidecar_stdin, terminate_sidecar, wait_for_sidecar_exit};
 use crate::sidecar::{
-    boxed_sidecar_stdin, desktop_sidecar_admission, terminate_sidecar, wait_for_sidecar_exit,
-    wait_for_stop, write_json_line_timeboxed, write_locked_json_line_timeboxed, BoxedSidecarStdin,
-    SidecarCloseCancellationGuard, MAX_DESKTOP_SIDECARS, SIDECAR_COMMAND_TIMEOUT,
-    SIDECAR_EXIT_TIMEOUT,
+    desktop_sidecar_admission, wait_for_stop, write_json_line_timeboxed,
+    write_locked_json_line_timeboxed, BoxedSidecarStdin, SidecarCloseCancellationGuard,
+    MAX_DESKTOP_SIDECARS, SIDECAR_COMMAND_TIMEOUT, SIDECAR_EXIT_TIMEOUT,
 };
+#[cfg(mobile)]
+use lattice_rdp::EmbeddedSession as Child;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(not(mobile))]
 use std::path::{Path, PathBuf};
+#[cfg(not(mobile))]
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +31,8 @@ use tauri::{AppHandle, Emitter};
 #[cfg(not(target_os = "linux"))]
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::process::{Child, Command};
+#[cfg(not(mobile))]
+use tokio::process::{Child, ChildStdout as EngineOutput, Command};
 use tokio::sync::{oneshot, watch, Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{sleep, timeout};
 
@@ -43,7 +49,7 @@ pub struct RdpConnectRequest {
     pub hostname: String,
     pub port: u16,
     pub username: String,
-    /// One-time secret sent to the engine over stdin.
+    /// One-time secret sent to the engine over its private command stream.
     pub password: String,
     #[serde(default)]
     pub use_saved_password: bool,
@@ -105,7 +111,7 @@ impl RdpInputRequest {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum EngineCommand {
     Connect {
@@ -500,6 +506,7 @@ fn session_id() -> String {
     format!("rdp-{timestamp}-{sequence}")
 }
 
+#[cfg(not(mobile))]
 fn executable_name() -> &'static str {
     if cfg!(windows) {
         "lattice-rdp-engine.exe"
@@ -508,6 +515,7 @@ fn executable_name() -> &'static str {
     }
 }
 
+#[cfg(not(mobile))]
 fn engine_path() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("LATTICE_RDP_ENGINE") {
         let path = PathBuf::from(path);
@@ -551,9 +559,7 @@ fn failed(stage: &'static str, detail: impl Into<String>) -> RdpConnectOutcome {
     }
 }
 
-async fn read_event(
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
-) -> Result<Option<EngineEvent>, String> {
+async fn read_event(lines: &mut EngineLines) -> Result<Option<EngineEvent>, String> {
     let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? else {
         return Ok(None);
     };
@@ -562,7 +568,8 @@ async fn read_event(
         .map_err(|error| error.to_string())
 }
 
-fn spawn_engine() -> Result<(Child, BoxedSidecarStdin, tokio::process::ChildStdout), String> {
+#[cfg(not(mobile))]
+fn spawn_engine() -> Result<(Child, BoxedSidecarStdin, EngineOutput), String> {
     let path = engine_path()?;
     let mut command = Command::new(path);
     command
@@ -584,7 +591,30 @@ fn spawn_engine() -> Result<(Child, BoxedSidecarStdin, tokio::process::ChildStdo
     Ok((child, boxed_sidecar_stdin(stdin), stdout))
 }
 
-type EngineLines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
+#[cfg(mobile)]
+type EngineOutput = tokio::io::ReadHalf<tokio::io::DuplexStream>;
+
+#[cfg(mobile)]
+fn spawn_engine() -> Result<(Child, BoxedSidecarStdin, EngineOutput), String> {
+    let (session, pipe) = Child::start().map_err(|error| error.to_string())?;
+    let (output, input) = tokio::io::split(pipe);
+    Ok((session, Box::new(input), output))
+}
+
+#[cfg(mobile)]
+async fn terminate_sidecar(child: &mut Child) {
+    child.stop();
+    let _ = timeout(SIDECAR_EXIT_TIMEOUT, child.wait()).await;
+}
+
+#[cfg(mobile)]
+async fn wait_for_sidecar_exit(child: &mut Child) {
+    if timeout(SIDECAR_EXIT_TIMEOUT, child.wait()).await.is_err() {
+        terminate_sidecar(child).await;
+    }
+}
+
+type EngineLines = tokio::io::Lines<BufReader<EngineOutput>>;
 
 struct ConnectedEngine {
     child: Child,
