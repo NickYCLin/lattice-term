@@ -116,6 +116,31 @@ it("reconnects with the saved pairing code after the host drops the share", asyn
   await act(async () => { root.unmount(); });
 });
 
+it.each(["cancel", "manual"])("discards a late relay reconnect after %s", async (action) => {
+  const { root, api } = await mount();
+  await drop("remote-1");
+  let finish!: (result: RemoteConnectOutcome) => void;
+  const pending = new Promise<RemoteConnectOutcome>((resolve) => { finish = resolve; });
+  invoke.mockImplementationOnce(() => pending);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(invoke).toHaveBeenLastCalledWith("remote_connect", {
+    request: expect.objectContaining({ deviceId: request.deviceId, relayAddress: request.relayAddress }),
+  });
+  if (action === "manual") {
+    connects.push(connected("manual"));
+    await act(async () => { await api.current.connect(request); });
+  } else {
+    await act(async () => { api.current.clearLastClosed(); });
+  }
+  await act(async () => { finish(connected("late")); });
+  expect(invoke).toHaveBeenCalledWith("remote_disconnect", { sessionId: "late" });
+  await drop("late");
+  await act(async () => { await vi.advanceTimersByTimeAsync(200_000); });
+  expect(api.current.sessions.map((s) => s.sessionId)).toEqual(action === "manual" ? ["manual"] : []);
+  expect(api.current.lastClosed).toBeNull();
+  await act(async () => { root.unmount(); });
+});
+
 it("stops trying once the person closes the reconnecting notice", async () => {
   const { root, api } = await mount();
   await drop("remote-1");

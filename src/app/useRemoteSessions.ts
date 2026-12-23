@@ -680,6 +680,7 @@ export async function runRemoteReconnect({
     await sleep(delay);
     if (!stillWanted()) return null;
     last = await connect(request);
+    if (last.outcome === "failed" && !stillWanted()) return null;
     if (last.outcome === "connected" || FINAL_RECONNECT_STAGES.has(last.stage)) {
       return last;
     }
@@ -711,7 +712,10 @@ export function useRemoteSessions(): RemoteApi {
     });
   }, []);
   const connectRef = useRef<
-    ((request: RemoteConnectRequest) => Promise<RemoteConnectOutcome>) | null
+    ((
+      request: RemoteConnectRequest,
+      wanted: () => boolean,
+    ) => Promise<RemoteConnectOutcome>) | null
   >(null);
   if (!terminalOutput.current) {
     terminalOutput.current = new RemoteTerminalOutputRouter();
@@ -770,10 +774,16 @@ export function useRemoteSessions(): RemoteApi {
                 reconnecting,
               });
               if (retry && reconnecting) {
+                const stillWanted = () =>
+                  !cancelled &&
+                  !stoppedReconnects.current.has(sessionId) &&
+                  !sessionsRef.current.some(
+                    (current) => current.profileId === retry.profileId,
+                  );
                 void runRemoteReconnect({
                   request: retry,
                   connect: (request) =>
-                    connectRef.current?.(request) ??
+                    connectRef.current?.(request, stillWanted) ??
                     Promise.resolve({
                       outcome: "failed",
                       stage: "events",
@@ -781,13 +791,7 @@ export function useRemoteSessions(): RemoteApi {
                     }),
                   sleep: (ms) =>
                     new Promise((resolve) => setTimeout(resolve, ms)),
-                  // Someone who already reconnected by hand gets no duplicate.
-                  stillWanted: () =>
-                    !cancelled &&
-                    !stoppedReconnects.current.has(sessionId) &&
-                    !sessionsRef.current.some(
-                      (current) => current.profileId === retry.profileId,
-                    ),
+                  stillWanted,
                 }).then((outcome) => {
                   stoppedReconnects.current.delete(sessionId);
                   if (cancelled) return;
@@ -923,7 +927,10 @@ export function useRemoteSessions(): RemoteApi {
   }, [recordTransfer]);
 
   const connect = useCallback(
-    async (request: RemoteConnectRequest): Promise<RemoteConnectOutcome> => {
+    async (
+      request: RemoteConnectRequest,
+      wanted?: () => boolean,
+    ): Promise<RemoteConnectOutcome> => {
       if (!(await eventReadiness.current.wait())) {
         return {
           outcome: "failed",
@@ -954,6 +961,24 @@ export function useRemoteSessions(): RemoteApi {
         const closed = attempt.finish();
         const settled = settleRemoteConnectOutcome(outcome, closed);
         if (settled.outcome === "connected") {
+          // A manual connection or cancellation can win during the handshake.
+          // Release only the late session, before publishing it to the UI.
+          if (wanted && !wanted()) {
+            const { sessionId } = settled;
+            intentionalDisconnects.current.add(sessionId);
+            try {
+              await invoke("remote_disconnect", { sessionId });
+              terminalOutput.current?.close(sessionId);
+              return {
+                outcome: "failed",
+                stage: "cancelled",
+                detail: "Reconnect cancelled",
+              };
+            } catch {
+              // Keep a still-live connection visible so it can be closed.
+              intentionalDisconnects.current.delete(sessionId);
+            }
+          }
           terminalOutput.current?.open(settled.sessionId);
           if (startupSnapshot) {
             terminalOutput.current?.replaySnapshot(startupSnapshot);
