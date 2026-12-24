@@ -4,6 +4,15 @@
 
 ---
 
+## [2026.12.18](https://github.com/NickYCLin/lattice-term/compare/v2026.12.17...v2026.12.18) (2026-12-17)
+
+
+### 🛠️ 問題修正
+
+* **codex:** 透過 WinGet 檢查及更新其安裝的 CLI ([ced08fa](https://github.com/NickYCLin/lattice-term/commit/ced08fa1cbb10f1d4b6ecd5f0b7ca46d53f579f1))
+* **mcp:** 支援依名稱、群組與標籤搜尋遠端卡片 ([14233a9](https://github.com/NickYCLin/lattice-term/commit/14233a9d548d5055ae78c46d7526eec23049a5ee))
+* **windows:** 桌面預設沿用一般權限以支援外部 MCP ([2533f2c](https://github.com/NickYCLin/lattice-term/commit/2533f2c8ac3aece23733482ecbd78a8c337150bd))
+
 ## [2026.12.17](https://github.com/NickYCLin/lattice-term/compare/v2026.12.16...v2026.12.17) (2026-12-16)
 
 
