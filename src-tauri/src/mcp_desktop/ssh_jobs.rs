@@ -11,6 +11,13 @@ use zeroize::Zeroizing;
 
 const OUTPUT_LIMIT: usize = 32 * 1024;
 
+fn channel_unavailable() -> ServiceError {
+    ServiceError::new(
+        "needs_user_action",
+        "The SSH connection is authenticated but cannot open a command channel. Reconnect this SSH session in LatticeTerm, then call list_authorized_connections for its current targetId.",
+    )
+}
+
 pub(super) fn sudo_command(argv: &[String]) -> Result<String, ServiceError> {
     sudo_command_line(argv, "sudo -n")
 }
@@ -174,7 +181,7 @@ pub(super) async fn execute(
         _ = cancelled(&mut revoked) => return Err(ServiceError::denied()),
         _ = cancelled(&mut cancel) => return Ok(output.result(operation_id, "cancelled")),
         _ = tokio::time::sleep_until(deadline) => return Ok(output.result(operation_id, "timedOut")),
-        channel = handle.channel_open_session() => channel.map_err(|_| ServiceError::unavailable())?,
+        channel = handle.channel_open_session() => channel.map_err(|_| channel_unavailable())?,
     };
     let (mut reader, writer) = channel.split();
     let closing = ChannelCloseGuard::new(writer);
@@ -267,6 +274,14 @@ fn signal_label(signal: &russh::Sig) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_failures_explain_that_reconnection_is_required() {
+        let error = channel_unavailable();
+        assert_eq!(error.code, "needs_user_action");
+        assert!(error.message.contains("authenticated"));
+        assert!(error.message.contains("list_authorized_connections"));
+    }
 
     #[test]
     fn saved_password_requires_the_matching_sudo_account() {
