@@ -4,6 +4,25 @@
 
 ---
 
+## [2026.12.25](https://github.com/NickYCLin/lattice-term/compare/v2026.12.18...v2026.12.25) (2026-12-25)
+
+
+### 🛠️ 問題修正
+
+* **ci:** 調整 Rust 測試模組位置 ([9fd62f3](https://github.com/NickYCLin/lattice-term/commit/9fd62f3e58a35e79cc0d717c72c474dcf6a0efde))
+* **deps-dev:** bump @tauri-apps/cli from 2.13.0 to 2.13.1 ([#468](https://github.com/NickYCLin/lattice-term/issues/468)) ([0bce930](https://github.com/NickYCLin/lattice-term/commit/0bce9300053a8a98202870ae7f77ccaa3658f7dc))
+* **deps-dev:** bump vite from 8.4.1 to 8.4.5 ([#464](https://github.com/NickYCLin/lattice-term/issues/464)) ([36f3d64](https://github.com/NickYCLin/lattice-term/commit/36f3d64d6ea61ae9659432c6145c6c237c3cfe1a))
+* **deps-dev:** bump vitest from 5.1.1 to 5.1.2 ([#470](https://github.com/NickYCLin/lattice-term/issues/470)) ([3a71b2a](https://github.com/NickYCLin/lattice-term/commit/3a71b2a621b7d46efaf8b8b90fb52c1028870562))
+* **deps:** bump actions/upload-pages-artifact from 5.0.0 to 5.0.1 ([#472](https://github.com/NickYCLin/lattice-term/issues/472)) ([b284eb5](https://github.com/NickYCLin/lattice-term/commit/b284eb54bad58c4903f24ec4e334902bd03f5ded))
+* **deps:** bump chrono from 0.4.45 to 0.4.46 in /src-tauri ([#463](https://github.com/NickYCLin/lattice-term/issues/463)) ([b0b406e](https://github.com/NickYCLin/lattice-term/commit/b0b406eb0749cb9d8cd8627fc2db38fac6744800))
+* **deps:** bump googleapis/release-please-action from 5.0.0 to 5.0.4 ([#474](https://github.com/NickYCLin/lattice-term/issues/474)) ([2a81e80](https://github.com/NickYCLin/lattice-term/commit/2a81e8069f41aec6cc5b05c60d9f844578735db7))
+* **deps:** bump pulsoicon-core from 6.2.1 to 6.3.0 ([#466](https://github.com/NickYCLin/lattice-term/issues/466)) ([14338ae](https://github.com/NickYCLin/lattice-term/commit/14338aebc58bf50e15b1e6f7ced4f18988c7b288))
+* **deps:** bump pulsoicon-react from 6.2.1 to 6.3.0 ([#469](https://github.com/NickYCLin/lattice-term/issues/469)) ([0821cc7](https://github.com/NickYCLin/lattice-term/commit/0821cc7de5cc1d96389e75fb85a1305b18b03565))
+* **deps:** bump serde from 1.0.229 to 1.0.230 in /src-tauri ([#461](https://github.com/NickYCLin/lattice-term/issues/461)) ([e2d3101](https://github.com/NickYCLin/lattice-term/commit/e2d310112d16692782c4e5a9a9732d01444692ad))
+* **deps:** bump tauri-build from 2.8.0 to 2.8.1 in /src-tauri ([#462](https://github.com/NickYCLin/lattice-term/issues/462)) ([fec6b13](https://github.com/NickYCLin/lattice-term/commit/fec6b130d1e9fc9b5a97eb90656a6a2bea8897b5))
+* **deps:** bump tokio from 1.54.1 to 1.54.2 in /src-tauri ([#467](https://github.com/NickYCLin/lattice-term/issues/467)) ([699ce8a](https://github.com/NickYCLin/lattice-term/commit/699ce8ac49ce1fd7b5f29055f07c968b9287a04a))
+* **mcp:** 改善 SSH 指令通道失效提示 ([0b67faf](https://github.com/NickYCLin/lattice-term/commit/0b67fafe86cd0c8d239844c0c0a1e5f0264005dc))
+
 ## [2026.12.18](https://github.com/NickYCLin/lattice-term/compare/v2026.12.17...v2026.12.18) (2026-12-17)
 
 
