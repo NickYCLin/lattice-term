@@ -4,6 +4,16 @@
 
 ---
 
+## [2026.12.26](https://github.com/NickYCLin/lattice-term/compare/v2026.12.25...v2026.12.26) (2026-12-25)
+
+
+### 🛠️ 問題修正
+
+* **ci:** 放寬 vendored glib 的 lint 檢查 ([f8b8083](https://github.com/NickYCLin/lattice-term/commit/f8b808327de0d8b7ff87100ec704f54119f988b6))
+* **ci:** 放行 vendored glib 的新 clippy 規則 ([44565d3](https://github.com/NickYCLin/lattice-term/commit/44565d33b5a91e8700f40dec4824a0b2c98f99c5))
+* **ci:** 精準放行 glib 字串轉換 lint ([4166910](https://github.com/NickYCLin/lattice-term/commit/4166910545b5f0dff81696759ada3f89a0351ab6))
+* **deps:** bump tauri-apps/tauri-action from 1.0.0 to 1.0.1 ([#473](https://github.com/NickYCLin/lattice-term/issues/473)) ([ad549a6](https://github.com/NickYCLin/lattice-term/commit/ad549a6fbbdb82d339420d7ebe33bfbd0c704a1e))
+
 ## [2026.12.25](https://github.com/NickYCLin/lattice-term/compare/v2026.12.18...v2026.12.25) (2026-12-25)
 
 
