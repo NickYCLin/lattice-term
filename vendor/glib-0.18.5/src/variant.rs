@@ -2038,6 +2038,7 @@ impl TryFrom<String> for ObjectPath {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl<'a> TryFrom<&'a str> for ObjectPath {
     type Error = crate::BoolError;
 
@@ -2119,6 +2120,7 @@ impl TryFrom<String> for Signature {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl<'a> TryFrom<&'a str> for Signature {
     type Error = crate::BoolError;
 

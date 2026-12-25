@@ -3,7 +3,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(clippy::missing_safety_doc)]
 #![allow(renamed_and_removed_lints)]
-#![allow(clippy::try_from_instead_of_from_str)]
 #![doc = include_str!("../README.md")]
 
 pub use bitflags;
