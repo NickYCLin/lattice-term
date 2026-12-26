@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -9,6 +11,19 @@ function pythonSourceBuffer(source) {
   // this syntax check remains useful on Windows as well as Unix.
   return Buffer.from(source.replace(/[\uD800-\uDFFF]/g, "\uFFFD"), "utf8");
 }
+
+function executable(command, windowsCandidates = []) {
+  if (process.platform !== "win32") return command;
+  return windowsCandidates.find((candidate) => existsSync(candidate)) ?? command;
+}
+
+const bashExecutable = executable("bash", [
+  join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "usr", "bin", "bash.exe"),
+]);
+const pythonExecutable = executable("python3", [
+  join(process.env.LOCALAPPDATA ?? "", "Python", "bin", "python3.exe"),
+  join(process.env.LOCALAPPDATA ?? "", "Programs", "Python", "Python313", "python.exe"),
+]);
 
 describe("iOS workflow 驗證邊界", () => {
   const workflow = parse(readFileSync(new URL("../.github/workflows/ios-verify.yml", import.meta.url), "utf8"));
@@ -69,10 +84,10 @@ describe("iOS workflow 驗證邊界", () => {
   it("所有 shell 與內嵌 Python 指令語法有效", () => {
     for (const job of Object.values(workflow.jobs)) {
       for (const step of job.steps.filter((entry) => entry.run)) {
-        const shell = spawnSync("bash", ["-n"], { input: step.run, encoding: "utf8" });
+        const shell = spawnSync(bashExecutable, ["-n"], { input: step.run, encoding: "utf8" });
         expect(shell.status, shell.stderr).toBe(0);
         for (const match of step.run.matchAll(/python3 - <<'PY'\n([^]*?)\nPY/g)) {
-          const python = spawnSync("python3", ["-c", "import sys; compile(sys.stdin.buffer.read().decode('utf-8', 'replace'), '<workflow>', 'exec')"], { input: pythonSourceBuffer(match[1]), encoding: "utf8" });
+          const python = spawnSync(pythonExecutable, ["-c", "import sys; compile(sys.stdin.buffer.read().decode('utf-8', 'replace'), '<workflow>', 'exec')"], { input: pythonSourceBuffer(match[1]), encoding: "utf8" });
           expect(python.status, python.stderr).toBe(0);
         }
       }
@@ -124,7 +139,7 @@ for corrupt in (False, True):
         finally:
             os.chdir(previous)
 `;
-    const result = spawnSync("python3", ["-c", fixture], { encoding: "utf8" });
+    const result = spawnSync(pythonExecutable, ["-c", fixture], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
   });
 });
