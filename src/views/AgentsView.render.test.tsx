@@ -114,6 +114,7 @@ describe("AgentsView", () => {
     expect(markup).toContain("MCP：Claude Code 2.1 送出了指示（剛剛）");
     // Launching is a separate, off-by-default switch.
     expect(markup).toContain("允許 MCP 啟動已保存的背景啟動項目");
+    expect(markup).toContain("全部背景工作階段完全開放給 MCP");
   });
 
   it("offers no control grant on a session that is only shared", () => {

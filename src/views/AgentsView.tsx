@@ -170,6 +170,16 @@ export function AgentsView({
     void mcp.setAccess(sessionId, access).catch(reportMcpFailure);
   };
   const [mcpLaunchBusy, setMcpLaunchBusy] = useState(false);
+  const [mcpShareAllBusy, setMcpShareAllBusy] = useState(false);
+  const shareAllBackgroundSessions = () => {
+    const sessions = agents.sessions.filter((session) => session.detached && !session.closedReason);
+    if (sessions.length === 0) return;
+    setMcpNotice(null);
+    setMcpShareAllBusy(true);
+    void Promise.all(sessions.map((session) => mcp.setAccess(session.sessionId, "full")))
+      .catch(reportMcpFailure)
+      .finally(() => setMcpShareAllBusy(false));
+  };
   const toggleMcpLaunch = (enabled: boolean) => {
     setMcpNotice(null);
     setMcpLaunchBusy(true);
@@ -930,6 +940,16 @@ export function AgentsView({
                 </span>
               </span>
             </label>
+            <button
+              type="button"
+              className="button button--ghost button--sm"
+              disabled={mcpShareAllBusy || mcpLaunchBusy || daemon.status.mcpNeedsRestart || !daemon.status.mcpOutputScopes
+                || !agents.sessions.some((session) => session.detached && !session.closedReason)}
+              title={t("agents.mcp.shareAll.hint")}
+              onClick={shareAllBackgroundSessions}
+            >
+              {t("agents.mcp.shareAll")}
+            </button>
             <ProjectLaunchSettings policy={agents.mcpProjectLaunch} disabled={daemon.status.mcpNeedsRestart} save={agents.updateProjectLaunch} reportError={reportMcpFailure} />
             <p className="agents-field-hint">{t("agents.mcp.docs")}</p>
             <AgentMcpHistory history={daemon.status.history} />

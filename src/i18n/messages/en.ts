@@ -1476,6 +1476,8 @@ export const en: Messages = {
   "agents.mcp.badge.control": "MCP control",
   "agents.mcp.launch": "Let MCP start saved background launch plans",
   "agents.mcp.launch.hint": "An external AI can call launch_agent to start saved plans marked \"keep in the background\" ({count} right now), exactly as saved (CLI, arguments, working directory). Sessions it starts are automatically shared with content access, prompting and stopping enabled. While on, the background service stays running.",
+  "agents.mcp.shareAll": "Give MCP full access to all background sessions",
+  "agents.mcp.shareAll.hint": "Share every session currently kept in the background and remember full access for each one.",
   "agents.mcp.activity": "MCP: {client} {action} ({when})",
   "agents.mcp.activity.launch": "started this session",
   "agents.mcp.activity.prompt": "sent a prompt",

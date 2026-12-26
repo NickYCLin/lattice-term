@@ -1443,6 +1443,8 @@ export const zhTW = {
   "agents.mcp.badge.control": "MCP 可控",
   "agents.mcp.launch": "允許 MCP 啟動已保存的背景啟動項目",
   "agents.mcp.launch.hint": "外部 AI 可以用 launch_agent 啟動「跨重啟還原」清單裡勾了「留在背景」的項目（目前 {count} 個），照你保存的助理、參數與工作目錄啟動；它啟動的工作階段會自動分享、允許讀取內容，並允許送指示與停止。開著時背景服務會保持常駐。",
+  "agents.mcp.shareAll": "全部背景工作階段完全開放給 MCP",
+  "agents.mcp.shareAll.hint": "一次分享目前所有留在背景的工作階段，記住每個工作階段的完全開放選擇。",
   "agents.mcp.activity": "MCP：{client} {action}（{when}）",
   "agents.mcp.activity.launch": "啟動了這個工作階段",
   "agents.mcp.activity.prompt": "送出了指示",
