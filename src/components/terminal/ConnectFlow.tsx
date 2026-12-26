@@ -18,7 +18,6 @@ import { PathDropZone } from "../files/PathDropZone";
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   connectionTarget,
 } from "../../domain/connection";
@@ -45,19 +44,11 @@ import {
   type AuthMethodChoice,
 } from "../../app/authPreferences";
 import { moveRadioGroupFocus } from "../overlays/radioNavigation";
+import { choosePrivateKeyPath } from "./privateKeyPath";
+
+export { choosePrivateKeyPath } from "./privateKeyPath";
 
 const authMethodChoices = ["password", "privateKey"] as const;
-
-export async function choosePrivateKeyPath(
-  title: string,
-): Promise<string | null> {
-  const selected = await open({
-    directory: false,
-    multiple: false,
-    title,
-  });
-  return typeof selected === "string" ? selected : null;
-}
 
 /**
  * The dialogs describe a stored vault entry, while a live connection only has

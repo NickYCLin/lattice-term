@@ -4,7 +4,7 @@ import type { ConnectionProfile } from "../../domain/connection";
 import type { JumpRequest } from "../../app/jumpRoutes";
 import { useSavedCredential } from "../../app/useSavedCredential";
 import { loadAuthPref, saveAuthPref } from "../../app/authPreferences";
-import { choosePrivateKeyPath } from "../terminal/ConnectFlow";
+import { choosePrivateKeyPath } from "../terminal/privateKeyPath";
 import { useModalFocus } from "../overlays/modalFocus";
 import { useI18n } from "../../i18n/context";
 
