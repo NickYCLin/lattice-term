@@ -20,7 +20,7 @@ LatticeTerm 本身可以當成一個 MCP 伺服器。接上之後，外部 AI �
 | 查看、指揮背景 Agent | 你分享出去的背景工作階段（Claude Code、Codex 等 CLI） | 在 Agent Fleet 頁逐一選權限 |
 | 依專案目錄建立背景 Agent | 使用者登記的專案根目錄及子目錄 | 在 Agent Fleet 的 MCP 設定開啟獨立的「依專案目錄啟動工作階段」授權 |
 | 啟動保存好的背景 Agent | 「跨重啟還原」清單裡勾了「留在背景」的項目 | 打開「允許 MCP 啟動已保存的背景啟動項目」 |
-| SSH 主機資訊、指令 | 你**目前連著**的 SSH 連線 | 連上即開放；AI 臨時寫的指令每次都要你按同意 |
+| SSH 主機資訊、指令 | 你**目前連著**的 SSH 連線 | 連上即開放；新安裝的 AI 臨時指令直接執行，關閉 SSH 信任後才逐筆詢問 |
 | SFTP 列目錄、上傳、下載 | 你目前連著的 SFTP 連線 | 連上即開放 |
 | 看遠端畫面、操作鍵鼠 | 目前連著的 RDP、VNC、Lattice Remote 畫面 | 連上即開放畫面；鍵鼠要分享端允許控制 |
 | 只用 RDP 部署 | Windows 客戶端的 RDP 連線 | `rdp_stage_file` 逐檔核准後提供唯讀 tsclient 路徑；再從桌面複製、核對雜湊並部署，詳見 [RDP 部署](RDP_DEPLOYMENT.zh-TW.md) |
