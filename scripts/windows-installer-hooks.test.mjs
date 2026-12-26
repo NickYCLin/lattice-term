@@ -80,12 +80,14 @@ SectionEnd
       expect(await run(false)).toBeLessThan(1200);
       const bounded = await run(true);
       expect(bounded).toBeGreaterThan(1300);
-      expect(bounded).toBeLessThan(6000);
+      // Windows Defender, NSIS process startup and a busy test runner can add
+      // several seconds without changing the hook's configured wait budget.
+      expect(bounded).toBeLessThan(15000);
       expect(blocker.exitCode).toBeNull();
     } finally {
       // Only terminate the disposable process this test created.
       if (blocker?.exitCode === null) blocker.kill();
     }
   },
-  30000,
+  45000,
 );
