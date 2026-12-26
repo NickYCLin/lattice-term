@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { sidecarBinaryPath } from "./sidecar-build-path.mjs";
 
@@ -70,5 +70,18 @@ describe("Cargo sidecar 產物路徑", () => {
     expect(() => sidecarBinaryPath({
       cwd, manifestPath, environment, profile: "debug", binary: "lattice-rdp-engine",
     })).toThrow(`嘗試的路徑：\n- ${join(cwd, "missing/debug/lattice-rdp-engine")}`);
+  });
+
+  it("Windows Rustup 未把 Cargo 加入 PATH 時仍使用預設安裝位置", () => {
+    if (process.platform !== "win32") return;
+    const rustupCargo = join(process.env.USERPROFILE, ".cargo/bin/cargo.exe");
+    if (!existsSync(rustupCargo)) return;
+    const originalPath = environment.PATH;
+    environment.PATH = "";
+    try {
+      checkPath(join(cwd, "crate/target"));
+    } finally {
+      environment.PATH = originalPath;
+    }
   });
 });

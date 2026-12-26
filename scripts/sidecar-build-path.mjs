@@ -1,11 +1,25 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+
+function cargoExecutable(environment) {
+  const configured = environment.CARGO?.trim();
+  if (configured) return configured;
+
+  if (process.platform === "win32") {
+    const cargoHome = environment.CARGO_HOME?.trim()
+      || (environment.USERPROFILE ? join(environment.USERPROFILE, ".cargo") : "");
+    const rustupCargo = cargoHome && join(cargoHome, "bin", "cargo.exe");
+    if (rustupCargo && existsSync(rustupCargo)) return rustupCargo;
+  }
+
+  return "cargo";
+}
 
 // Ask Cargo using the build's cwd and environment so relative target-dir values,
 // environment precedence, workspace roots, and Cargo config stay Cargo's concern.
 export function sidecarBinaryPath({ cwd, manifestPath, environment, profile, binary }) {
-  const metadata = JSON.parse(execFileSync("cargo", [
+  const metadata = JSON.parse(execFileSync(cargoExecutable(environment), [
     "metadata", "--format-version", "1", "--no-deps",
     "--manifest-path", manifestPath,
   ], { cwd, env: environment, encoding: "utf8" }));
