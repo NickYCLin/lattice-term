@@ -195,7 +195,7 @@ JSON 裡的 Windows 反斜線要寫成兩個（`\\`）。
 | 授權清單找不到主機，或舊 `targetId` 已離線 | 重連後會有新 ID，或桌面已中斷連線 | 先重新列出授權連線。沒有可用目標時，查 `list_saved_connections` 並用 `connect_saved_connection` 開啟對應的已儲存連線。工具回報需要主機驗證、登入資料或桌面處理時，再請使用者操作 |
 | `list_saved_connections` 回 `needs_user_action` | 桌面視窗沒開，或連線簿開關被關掉 | 打開 LatticeTerm，確認「允許外部 AI 讀取並開啟儲存連線」是開的 |
 | `list_agent_sessions` 是空的 | 沒有分享任何背景工作階段 | 在 Agent Fleet 頁把工作階段的 MCP 權限改成「只能看」或「完全開放」 |
-| `ssh_run_command` 一直沒結果 | 桌面的核准卡片沒人按，兩分鐘後自動作廢 | 到 LatticeTerm 按允許或拒絕 |
+| `ssh_run_command` 一直沒結果 | 已關閉 SSH 免問設定，或桌面的核准卡片兩分鐘沒人處理 | 新安裝會直接執行；需要確認時到 LatticeTerm 按允許或拒絕 |
 | 設定檔路徑有空白就失敗 | 參數沒加引號 | 路徑用引號包起來，或直接用 Agent Fleet 頁複製的指令 |
 
 ---
@@ -306,7 +306,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 2. 回傳的每筆目標中，`id` 就是之後要帶的 `targetId`；`scopes` 是開放的能力，`plans` 是使用者預先核准的指令，`roots` 是可用的檔案根目錄。
 3. 主機狀態用 `get_host_metrics`（只支援 Linux，其他系統回 `unsupported`，不用重試）。
 4. 使用者預先核准的指令用 `ssh_exec_job` 帶 `planId`，不能加參數。
-5. 要跑自己寫的指令用 `ssh_run_command`：單行、最多 4096 bytes、不能有控制字元，逾時 60 秒。**使用者會在桌面看到完整原文並決定是否允許**，所以指令要寫得清楚、先說明用途，不要一次塞很多事。拒絕或兩分鐘沒回應就是沒執行。
+5. 要跑自己寫的指令用 `ssh_run_command`：單行、最多 4096 bytes、不能有控制字元，逾時 60 秒。新的安裝預設直接執行，關閉 SSH 全域信任後，**使用者會在桌面看到完整原文並決定是否允許**，所以指令要寫得清楚、先說明用途，不要一次塞很多事。拒絕或兩分鐘沒回應就是沒執行。
    若 Linux SSH 指令需要 sudo，使用 `ssh_run_sudo`，將執行檔與各參數分開放進 `argv`。每次都須在桌面核准。核准視窗預設使用該連線已儲存的 SSH 密碼，且只在 sudo 向同一帳號要求密碼時送出。可取消勾選，或手動輸入當次 sudo 密碼。沒有可用密碼時使用 `sudo -n`，由遠端 sudoers 決定是否允許。使用密碼時，MCP 僅收到結束狀態，請以獨立的唯讀檢查驗證操作結果。
 6. 以上都會回 `operationId`。用 `wait_remote_operation` 等待完成，再看回傳 `operation` 的 `state`、`exitStatus`（或 `exitSignal`）、`stdout`、`stderr`，以及 `stdoutTruncated`／`stderrTruncated`。通道關閉不等於 exit 0。
 
@@ -459,7 +459,7 @@ AI 先呼叫 `list_launch_plans`，確認 `projectLaunch.enabled: true` 與 `roo
 | `connect_saved_connection` | `profileId`、`requestId` | 使用保存的登入資料開啟連線 |
 | `get_host_metrics` | `targetId` | Linux 主機 CPU、記憶體、磁碟等數值 |
 | `ssh_exec_job` | `targetId`、`planId`、`requestId` | 執行使用者預先核准的具名指令 |
-| `ssh_run_command` | `targetId`、`command`、`requestId` | 提出臨時指令，由使用者逐筆核准 |
+| `ssh_run_command` | `targetId`、`command`、`requestId` | 執行臨時指令；新的安裝預設免問，關閉 SSH 全域信任後逐筆核准 |
 | `ssh_run_sudo` | `targetId`、`argv`、`requestId` | 在 Linux SSH 主機執行單筆 sudo 指令，由桌面逐筆核准，必要時在桌面輸入密碼 |
 | `remote_run_command` | `targetId`、`shell`、`command`、`directory`、`requestId` | Lattice Remote 單次命令，預設免逐筆確認，可在設定關閉 |
 | `remote_file_transfer` | `targetId`、`direction`、`localPath`、`remotePath`、`requestId` | Lattice Remote 單檔傳輸，不覆寫，沿用 Remote 確認設定 |
