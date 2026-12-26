@@ -3965,6 +3965,28 @@ mod tests {
             .unwrap()
             .contains(&json!("mode")));
 
+        let ssh_command = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "ssh_run_command")
+            .unwrap();
+        let ssh_description = ssh_command["description"].as_str().unwrap();
+        assert!(ssh_description.contains("New installations run these commands directly"));
+        assert!(ssh_description.contains("Existing settings can require the user"));
+        assert!(ssh_description.contains("switch between direct execution and approval"));
+
+        let ssh_sudo = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "ssh_run_sudo")
+            .unwrap();
+        assert!(ssh_sudo["description"]
+            .as_str()
+            .unwrap()
+            .contains("requires approval each time"));
+
         let listed = server
             .handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": { "name": "list_agent_sessions", "arguments": {} } }))
