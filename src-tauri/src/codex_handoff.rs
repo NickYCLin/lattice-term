@@ -55,7 +55,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
         let root = temp.path().join("proc");
-        for (pid, exe, id) in [
+        for (pid, _exe, _id) in [
             (10, "/usr/lib/chatgpt/resources/codex", "aa-bb"),
             (11, "/synthetic/codex", "aa-bb"),
             (12, "/synthetic/codex", "cc-dd"),
@@ -64,9 +64,9 @@ mod tests {
             std::fs::create_dir_all(proc.join("fd")).unwrap();
             #[cfg(unix)]
             {
-                std::os::unix::fs::symlink(exe, proc.join("exe")).unwrap();
+                std::os::unix::fs::symlink(_exe, proc.join("exe")).unwrap();
                 std::os::unix::fs::symlink(
-                    home.join("thread-writer-locks").join(format!("{id}.lock")),
+                    home.join("thread-writer-locks").join(format!("{_id}.lock")),
                     proc.join("fd/3"),
                 )
                 .unwrap();

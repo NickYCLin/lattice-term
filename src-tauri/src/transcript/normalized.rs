@@ -1910,7 +1910,7 @@ mod tests {
     }
     #[test]
     fn subagents_stay_separate_and_cannot_follow_external_symlinks() {
-        let (dir, path) = fixture(&[claude("parent")]);
+        let (_dir, path) = fixture(&[claude("parent")]);
         let children = path.with_extension("").join("subagents");
         fs::create_dir_all(&children).unwrap();
         fs::write(
