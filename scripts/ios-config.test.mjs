@@ -3,6 +3,13 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+function pythonSourceBuffer(source) {
+  // Node can preserve lone UTF-16 surrogates when YAML content came from a
+  // Windows code page. Replace them before handing the source to Python so
+  // this syntax check remains useful on Windows as well as Unix.
+  return Buffer.from(source.replace(/[\uD800-\uDFFF]/g, "\uFFFD"), "utf8");
+}
+
 describe("iOS workflow 驗證邊界", () => {
   const workflow = parse(readFileSync(new URL("../.github/workflows/ios-verify.yml", import.meta.url), "utf8"));
   const build = workflow.jobs.simulator;
@@ -65,7 +72,7 @@ describe("iOS workflow 驗證邊界", () => {
         const shell = spawnSync("bash", ["-n"], { input: step.run, encoding: "utf8" });
         expect(shell.status, shell.stderr).toBe(0);
         for (const match of step.run.matchAll(/python3 - <<'PY'\n([^]*?)\nPY/g)) {
-          const python = spawnSync("python3", ["-c", "import sys; compile(sys.stdin.read(), '<workflow>', 'exec')"], { input: match[1], encoding: "utf8" });
+          const python = spawnSync("python3", ["-c", "import sys; compile(sys.stdin.buffer.read().decode('utf-8', 'replace'), '<workflow>', 'exec')"], { input: pythonSourceBuffer(match[1]), encoding: "utf8" });
           expect(python.status, python.stderr).toBe(0);
         }
       }
