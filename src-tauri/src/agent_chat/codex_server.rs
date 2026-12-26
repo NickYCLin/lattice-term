@@ -39,7 +39,10 @@ const RELEASE_GRACE: Duration = Duration::from_secs(5);
 /// How long an interrupted turn may take to acknowledge before the server
 /// is killed outright.
 const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
-const GOAL_CONTINUATION_GRACE: Duration = Duration::from_secs(2);
+// A native goal may announce its next turn shortly after the previous turn
+// completes. Two seconds was too short on a busy desktop and made an active
+// goal look finished before Codex could start its follow-up.
+const GOAL_CONTINUATION_GRACE: Duration = Duration::from_secs(10);
 const RPC_INITIALIZE: u64 = 1;
 const RPC_THREAD_OPEN: u64 = 2;
 
