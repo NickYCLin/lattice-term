@@ -51,4 +51,9 @@ describe("remote MCP permissions", () => {
     const html = renderToStaticMarkup(<I18nProvider locale="en"><RemoteMcpPanel available /></I18nProvider>);
     expect(html).toContain('checked=""');
   });
+
+  it("shows direct MCP operation defaults before the backend replies", () => {
+    const html = renderToStaticMarkup(<I18nProvider locale="en"><RemoteMcpPanel available /></I18nProvider>);
+    expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(3);
+  });
 });

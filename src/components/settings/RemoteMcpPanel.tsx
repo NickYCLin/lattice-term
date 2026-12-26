@@ -30,7 +30,9 @@ export function RemoteMcpPanel({ available }: { available: boolean }) {
   // New installations allow already-connected SSH hosts without a card. The
   // backend reply remains authoritative for existing settings.
   const [trustAll, setTrustAll] = useState(true);
-  const [allowRemote, setAllowRemote] = useState(false);
+  // Remote operations are enabled by default in the backend. Match that
+  // initial state while the first status request is in flight.
+  const [allowRemote, setAllowRemote] = useState(true);
   // On by default, so the box matches what the service already answers
   // before the desktop has replied.
   const [book, setBook] = useState(true);
