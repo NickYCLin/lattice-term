@@ -1,10 +1,11 @@
 //! SSH connections whose AI-written commands run without the card.
 //!
-//! The person chooses this from the approval card itself, one connection at a
-//! time, or for every SSH connection at once in Settings, and can take either
-//! back there. A connection opened from the saved book is keyed by its
-//! profile; one typed in by hand is keyed by `ssh:account@host:port`, so
-//! reconnecting or restarting the app keeps the choice either way.
+//! SSH commands are allowed without a repeated approval card on a fresh
+//! installation. The person can switch back to per-command approval in
+//! Settings, or trust only selected connections from an approval card. A
+//! connection opened from the saved book is keyed by its profile; one typed
+//! in by hand is keyed by `ssh:account@host:port`, so reconnecting or
+//! restarting the app keeps the choice either way.
 //!
 //! Remote operations default to no card for host-authorized capabilities.
 //! Damaged, unreadable or newer settings still fail closed.
@@ -62,7 +63,10 @@ impl CommandTrustSetting {
             .ok()
             .and_then(|raw| serde_json::from_str::<StoreFile>(&raw).ok())
             .filter(|file| file.version == STORE_VERSION);
-        let allow_all = file.as_ref().is_some_and(|file| file.allow_all);
+        // A new installation should let MCP operate an already-connected SSH
+        // host without interrupting every command. Existing settings keep the
+        // user's previous choice, while an unreadable file still fails closed.
+        let allow_all = file.as_ref().map_or(missing, |file| file.allow_all);
         let allow_remote = file.as_ref().map_or(missing, |file| file.allow_remote);
         let profiles = file
             .map(|file| file.profiles)
@@ -175,14 +179,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut setting = CommandTrustSetting::open(dir.path());
         assert!(setting.allows_remote());
-        assert!(!setting.allows_all());
+        assert!(setting.allows_all());
         setting.set_allow_remote(false).unwrap();
         setting.allow("mac", "Mac").unwrap();
         let mut reopened = CommandTrustSetting::open(dir.path());
         assert!(!reopened.allows_remote());
         reopened.set_allow_remote(true).unwrap();
         assert!(CommandTrustSetting::open(dir.path()).allows_remote());
-        assert!(!reopened.allows_all());
+        assert!(reopened.allows_all());
         assert_eq!(reopened.profile_ids(), vec!["mac"]);
     }
 
@@ -239,14 +243,14 @@ mod tests {
     fn allow_all_survives_a_restart_and_keeps_single_connections() {
         let dir = tempfile::tempdir().unwrap();
         let mut setting = CommandTrustSetting::open(dir.path());
-        assert!(!setting.allows_all());
+        assert!(setting.allows_all());
         setting.allow("ssh:me@mac:22", "mac").unwrap();
-        setting.set_allow_all(true).unwrap();
-        let reopened = CommandTrustSetting::open(dir.path());
-        assert!(reopened.allows_all());
-        assert_eq!(reopened.profile_ids(), vec!["ssh:me@mac:22".to_string()]);
         setting.set_allow_all(false).unwrap();
-        assert!(!CommandTrustSetting::open(dir.path()).allows_all());
+        let reopened = CommandTrustSetting::open(dir.path());
+        assert!(!reopened.allows_all());
+        assert_eq!(reopened.profile_ids(), vec!["ssh:me@mac:22".to_string()]);
+        setting.set_allow_all(true).unwrap();
+        assert!(CommandTrustSetting::open(dir.path()).allows_all());
     }
 
     #[test]

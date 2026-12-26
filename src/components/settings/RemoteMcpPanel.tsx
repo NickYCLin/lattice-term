@@ -27,7 +27,9 @@ export function RemoteMcpPanel({ available }: { available: boolean }) {
   const [targets, setTargets] = useState<Target[]>([]);
   const [quiet, setQuiet] = useState<QuietWindow[]>([]);
   const [trusted, setTrusted] = useState<TrustedConnection[]>([]);
-  const [trustAll, setTrustAll] = useState(false);
+  // New installations allow already-connected SSH hosts without a card. The
+  // backend reply remains authoritative for existing settings.
+  const [trustAll, setTrustAll] = useState(true);
   const [allowRemote, setAllowRemote] = useState(false);
   // On by default, so the box matches what the service already answers
   // before the desktop has replied.
