@@ -1931,7 +1931,7 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(
-                dir.path().join("outside.jsonl"),
+                _dir.path().join("outside.jsonl"),
                 children.join("agent-escape.jsonl"),
             )
             .unwrap();
