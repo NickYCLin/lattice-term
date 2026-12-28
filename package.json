@@ -74,6 +74,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
     "release-please": "^17.13.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
