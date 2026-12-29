@@ -4,6 +4,39 @@
 
 ---
 
+## [2026.12.29](https://github.com/NickYCLin/lattice-term/compare/v2026.12.26...v2026.12.29) (2026-12-29)
+
+
+### 🚀 新增功能
+
+* **mcp:** 一次開放背景工作階段 ([4d10329](https://github.com/NickYCLin/lattice-term/commit/4d10329482ec440f80f18df6206a79c562ab195d))
+
+
+### 🛠️ 問題修正
+
+* **agents:** 將助理上限提高到 64 並顯示服務回報的名額限制 ([9384d98](https://github.com/NickYCLin/lattice-term/commit/9384d980431b377c1d6d478a139ca72c4ed99a4f))
+* **agents:** 從 Codex 重繪後的狀態列同步模型 ([3dbf3ee](https://github.com/NickYCLin/lattice-term/commit/3dbf3ee03f29a9c1782baa0d8d3a2d9138063681))
+* **build:** 自動尋找 Windows Cargo ([0072e31](https://github.com/NickYCLin/lattice-term/commit/0072e31c3e76202febf95a779bd9362f5751a8f0))
+* **chat:** 移除對話提示中重複的代理連線名稱 ([2b58d9d](https://github.com/NickYCLin/lattice-term/commit/2b58d9d298816fc8e2d3a3ca6a05a81ccafcf803))
+* **chat:** 統一側欄、輸入框與遠端卡片的模型顯示 ([27c6d46](https://github.com/NickYCLin/lattice-term/commit/27c6d4666f8b059b40042906540cf6904d1ab45f))
+* **chat:** 避免補全選到過期檔案或無法使用的指令 ([4ab27a7](https://github.com/NickYCLin/lattice-term/commit/4ab27a74d925936617f4bd15c6f2f90f1d141f7f))
+* **connections:** 改善裝置搜尋、主機排序與 IPv6 顯示 ([f62ba21](https://github.com/NickYCLin/lattice-term/commit/f62ba210b6d780788cd967973dd172d7d1072a76))
+* **deps:** 更新受漏洞影響的 semver ([675d91c](https://github.com/NickYCLin/lattice-term/commit/675d91cc24e19151abd26a4f95c8a03a0921b0b6))
+* **files:** 清除檔名篩選後保留輸入焦點 ([fb253c2](https://github.com/NickYCLin/lattice-term/commit/fb253c2c7a7a683709da116c83c16a9fadb32723))
+* **goal:** 延長原生目標續跑等待 ([46f38c6](https://github.com/NickYCLin/lattice-term/commit/46f38c6497ac5a16cdf86575f74aef7737fe06d6))
+* **mcp:** 對齊遠端操作的預設狀態 ([b025f9b](https://github.com/NickYCLin/lattice-term/commit/b025f9b95cc39b07b92e178cb856adb945ed5c3a))
+* **mcp:** 讓 SSH 指令免逐筆授權 ([7bde862](https://github.com/NickYCLin/lattice-term/commit/7bde86202c7bba78814f4bc91d928ae3ab558391))
+* **palette:** 補齊搜尋結果並避免選字時誤觸指令 ([d2b6474](https://github.com/NickYCLin/lattice-term/commit/d2b6474886c92cee79965bebf54a02ccedda274d))
+* **projects:** 修正最近專案別名搜尋與過期驗證結果 ([fbb260b](https://github.com/NickYCLin/lattice-term/commit/fbb260baf0a2b20d62c056117d446ecc83c6b5d9))
+* **tests:** 修正 Unix transcript 測試的暫存目錄變數 ([3d58dae](https://github.com/NickYCLin/lattice-term/commit/3d58daea094b8bab79ac00e5141c0f59ca581d3b))
+* **tests:** 修正 Unix 對話紀錄測試的目錄參照 ([d261431](https://github.com/NickYCLin/lattice-term/commit/d2614317a0cebc4dac55cb04c49415da72780ae1))
+* **ui:** 讓暫時通知可按叉號關閉並在十秒後收起 ([9708277](https://github.com/NickYCLin/lattice-term/commit/9708277bca778f95c94ac1439aa0d9006d22929f))
+
+
+### ⚡ 效能與體驗優化
+
+* **ui:** 拆分跳板私鑰選擇器 ([0e52d60](https://github.com/NickYCLin/lattice-term/commit/0e52d604d2268717c5668f907c2d897379414d52))
+
 ## [2026.12.26](https://github.com/NickYCLin/lattice-term/compare/v2026.12.25...v2026.12.26) (2026-12-25)
 
 
