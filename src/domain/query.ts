@@ -8,6 +8,7 @@
 import {
   UNGROUPED,
   connectionTarget,
+  isRelayProfile,
   tagKey,
   uniqueTags,
   type ConnectionProfile,
@@ -49,9 +50,10 @@ export function matchesSearch(
   profile: ConnectionProfile,
   search: string,
 ): boolean {
-  const term = search.trim().toLowerCase();
+  const term = search.trim().normalize().toLowerCase();
   if (!term) return true;
 
+  const target = connectionTarget(profile);
   const haystack = [
     profile.name,
     profile.hostname,
@@ -59,10 +61,12 @@ export function matchesSearch(
     profile.protocol,
     profile.environment,
     profile.group,
-    connectionTarget(profile),
+    target,
+    ...(isRelayProfile(profile) ? [target.replace(/ /g, ""), target.replace(/ /g, "-"), profile.relayAddress] : []),
     ...profile.tags,
   ]
     .join(" ")
+    .normalize()
     .toLowerCase();
 
   return term.split(/\s+/).every((token) => haystack.includes(token));
@@ -105,8 +109,9 @@ const environmentRank: Record<Environment, number> = {
   unassigned: 3,
 };
 
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 const compareByName = (a: ConnectionProfile, b: ConnectionProfile) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  collator.compare(a.name, b.name);
 
 /** Favorites lead every order: they are the three-click path to a session. */
 export function sortProfiles(
@@ -117,9 +122,7 @@ export function sortProfiles(
     if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
 
     if (order === "hostname") {
-      const byHost = a.hostname.localeCompare(b.hostname, undefined, {
-        sensitivity: "base",
-      });
+      const byHost = collator.compare(a.hostname, b.hostname);
       if (byHost !== 0) return byHost;
     }
 
@@ -155,7 +158,7 @@ export function groupProfiles(
     .sort((a, b) => {
       if (a.name === UNGROUPED) return 1;
       if (b.name === UNGROUPED) return -1;
-      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+      return collator.compare(a.name, b.name);
     });
 }
 

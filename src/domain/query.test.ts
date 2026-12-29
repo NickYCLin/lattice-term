@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UNGROUPED, type ConnectionProfile } from "./connection";
+import { connectionTarget, UNGROUPED, type ConnectionProfile } from "./connection";
 import {
   collectTags,
   emptyFilter,
@@ -60,6 +60,30 @@ const desktop = profile({
 const all = [gateway, builder, desktop];
 
 describe("search", () => {
+  it("matches relay addresses and pasted device numbers with other terms", () => {
+    const relay = profile({ protocol: "lattice", deviceId: "123456789", relayAddress: "wss://relay.example.org" });
+    for (const number of ["123456789", "123-456-789", "123 456 789"]) {
+      expect(matchesSearch(relay, `relay.example ${number}`)).toBe(true);
+    }
+    expect(matchesSearch(relay, "123-456-788")).toBe(false);
+  });
+
+  it("normalizes equivalent names without changing stored text", () => {
+    expect(matchesSearch(profile({ name: "Cafe\u0301" }), "CAFÉ")).toBe(true);
+  });
+
+  it("renders IPv6 targets with exactly one pair of brackets", () => {
+    for (const hostname of ["2001:db8::1", "[2001:db8::1]"]) {
+      expect(connectionTarget(profile({ hostname }))).toBe("operator@[2001:db8::1]:22");
+    }
+  });
+
+  it("orders numbered names, IP addresses and groups naturally", () => {
+    const rows = [10, 2].map(number => profile({ name: `node${number}`, hostname: `192.0.2.${number}`, group: `rack${number}` }));
+    expect(sortProfiles(rows, "name")[0]).toBe(rows[1]);
+    expect(sortProfiles(rows, "hostname")[0]).toBe(rows[1]);
+    expect(groupProfiles(rows)[0].name).toBe("rack2");
+  });
   it("matches every field the row shows", () => {
     expect(matchesSearch(gateway, "gateway")).toBe(true);
     expect(matchesSearch(gateway, "eu-west")).toBe(true);

@@ -430,7 +430,9 @@ export function mergeMachineCards(profiles: ConnectionProfile[]): MachineCard[] 
 export function connectionTarget(profile: ConnectionProfile): string {
   if (isRelayProfile(profile)) return formatDeviceId(profile.deviceId!);
   const account = profile.username ? `${profile.username}@` : "";
-  return `${account}${profile.hostname}:${profile.port}`;
+  const host = profile.hostname;
+  const address = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `${account}${address}:${profile.port}`;
 }
 
 /**
