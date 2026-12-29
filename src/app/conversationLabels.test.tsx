@@ -37,7 +37,7 @@ it("separates CLI, API, model, project, account and custom endpoint without chan
   expect(labels).toEqual({ provider: null, source: "Codex API", model: "synthetic-model", endpoint, account: "測試帳號", project: "daily-log-helper" });
   const markup = renderToStaticMarkup(<I18nProvider locale="zh-TW"><ConversationMetadata labels={labels} /></I18nProvider>);
   for (const text of ["Codex API", "模型: synthetic-model", `連線: ${endpoint}`, "帳號: 測試帳號", "專案: daily-log-helper"]) expect(markup).toContain(text);
-  expect(markup).toContain(`供應商: ${endpoint}`);
+  expect(markup).not.toContain(`供應商: ${endpoint}`);
   expect(markup).not.toContain("供應商: 未知");
   expect(conversationLabels({ definitionId: "codex" }).source).toBe("Codex CLI");
 });

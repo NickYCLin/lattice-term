@@ -12,8 +12,8 @@ export function ConversationActivity({ state, label }: { state: SessionSidebarSt
 
 export function ConversationMetadata({ labels, compact = false, at }: { labels: ConversationLabels; compact?: boolean; at?: number }) {
   const { t } = useI18n();
-  const provider = labels.provider ?? labels.endpoint ?? t("conversation.meta.managedBy", { source: labels.source });
-  const text = [`${t("conversation.meta.provider")}: ${provider}`,
+  const provider = labels.provider ?? (labels.endpoint ? null : t("conversation.meta.managedBy", { source: labels.source }));
+  const text = [provider && `${t("conversation.meta.provider")}: ${provider}`,
     labels.source, `${t("conversation.meta.model")}: ${labels.model ?? t("conversation.meta.unknown")}`,
     labels.endpoint && `${t("conversation.meta.connection")}: ${labels.endpoint}`,
     labels.account && `${t("conversation.meta.account")}: ${labels.account}`,
