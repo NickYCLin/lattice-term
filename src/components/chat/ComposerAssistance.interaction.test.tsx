@@ -21,8 +21,8 @@ async function setup(filesEnabled = true) {
   await act(async () => { root.render(<I18nProvider locale="zh-TW"><Probe /></I18nProvider>); });
   const input = () => allNodes(host).find(node => node.tagName === "TEXTAREA")!;
   const type = async (value: string) => { await act(async () => { props(input()).onFocus(); props(input()).onChange({ target: { value, selectionStart: value.length } }); }); };
-  const key = async (key: string, composing = false) => {
-    const event = { key, shiftKey: false, nativeEvent: { isComposing: composing }, preventDefault: vi.fn() };
+  const key = async (key: string, composing = false, shiftKey = false) => {
+    const event = { key, shiftKey, nativeEvent: { isComposing: composing }, preventDefault: vi.fn() };
     let handled: boolean | undefined;
     await act(async () => { handled = props(input()).onKeyDown(event); });
     return { event, handled };
@@ -66,6 +66,35 @@ it("does not submit an unresolved file token and ignores stale search results", 
     expect(runtime.input().value).toBe("@src/new.ts ");
     expect(runtime.file).toHaveBeenCalledWith({ path: "src/new.ts", absolutePath: "/synthetic/src/new.ts" });
   } finally { await act(async () => { runtime.root.unmount(); }); }
+});
+it("skips disabled commands without intercepting selection or reverse tab", async () => {
+  const runtime = await setup();
+  try {
+    await runtime.type("/");
+    expect((await runtime.key("Tab", false, true)).handled).toBe(false);
+    expect((await runtime.key("ArrowUp", false, true)).handled).toBe(false);
+    expect(runtime.model).not.toHaveBeenCalled();
+    await runtime.key("ArrowDown"); await runtime.key("Enter");
+    expect(runtime.model).toHaveBeenCalledOnce();
+    await runtime.type("/compact");
+    expect((await runtime.key("Tab")).handled).toBe(false);
+  } finally { await act(async () => runtime.root.unmount()); }
+});
+it("drops previous file matches when reopening a failed search", async () => {
+  vi.useFakeTimers();
+  invoke.mockResolvedValueOnce({ files: [{ path: "old.ts", absolutePath: "/synthetic/old.ts" }], truncated: false })
+    .mockRejectedValueOnce(new Error("offline"));
+  const runtime = await setup();
+  try {
+    await runtime.type("@old");
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    expect(runtime.host.textContent).toContain("old.ts");
+    await runtime.key("Escape"); await runtime.type("@old");
+    expect(runtime.host.textContent).not.toContain("old.ts");
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    await runtime.key("Enter");
+    expect(runtime.file).not.toHaveBeenCalled();
+  } finally { await act(async () => runtime.root.unmount()); }
 });
 it("does not scan a local directory for a source without file tools", async () => {
   vi.useFakeTimers(); const runtime = await setup(false);
