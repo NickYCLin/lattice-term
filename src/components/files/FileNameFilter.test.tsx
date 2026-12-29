@@ -20,6 +20,8 @@ it("matches literal names without changing the source order or entries", () => {
   expect(filterFileNames(entries, " 報表.txt ")).toEqual([entries[0]]);
   expect(filterFileNames(entries, "[draft]")).toEqual([entries[1]]);
   expect(filterFileNames(entries, "  ")).toBe(entries);
+  const decomposed = { name: "cafe\u0301.txt" };
+  expect(filterFileNames([decomposed], "CAFÉ")[0]).toBe(decomposed);
   expect(entries).toHaveLength(3);
 });
 
@@ -45,6 +47,18 @@ it.each(["sftp", "remote"] as const)("filters %s locally, preserves refresh, cle
   const sortSelect = () => allNodes(host).find(node => node.tagName === "SELECT")!;
   try {
     await act(async () => render("first"));
+    await filter("hidden");
+    const escape = { key: "Escape", nativeEvent: { isComposing: true }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    await act(async () => props(search()).onKeyDown(escape));
+    expect(props(search()).value).toBe("hidden");
+    escape.nativeEvent.isComposing = false;
+    await act(async () => props(search()).onKeyDown(escape));
+    expect(props(search()).value).toBe("");
+    expect(escape.stopPropagation).toHaveBeenCalledOnce();
+    await filter("hidden");
+    const focus = vi.spyOn(search(), "focus");
+    await act(async () => props(allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === "Clear")!).onClick());
+    expect(focus).toHaveBeenCalledOnce();
     await act(async () => props(sortSelect()).onChange({ currentTarget: { value: "largest" } }));
     await filter(" 報表.txt ");
     expect(rows()).toContain("報表.TXT");

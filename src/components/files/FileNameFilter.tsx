@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useI18n } from "../../i18n/context";
 import { fileSortOrders, type FileSortOrder } from "./fileSorting";
 
@@ -12,8 +12,8 @@ const sortLabels = {
 } as const;
 
 export function filterFileNames<Entry extends { name: string }>(entries: Entry[], query: string): Entry[] {
-  const needle = query.trim().toLowerCase();
-  return needle ? entries.filter(entry => entry.name.toLowerCase().includes(needle)) : entries;
+  const needle = query.trim().normalize().toLowerCase();
+  return needle ? entries.filter(entry => entry.name.normalize().toLowerCase().includes(needle)) : entries;
 }
 
 export function FileNameFilter({ value, onChange, disabled, sortOrder, onSortChange }: {
@@ -26,14 +26,20 @@ export function FileNameFilter({ value, onChange, disabled, sortOrder, onSortCha
   const { t } = useI18n();
   const id = useId();
   const sortId = useId();
+  const input = useRef<HTMLInputElement>(null);
   return (
     <div className="file-name-filter">
       <label htmlFor={id}>{t("files.filter.label")}</label>
-      <input id={id} type="search" className="input" value={value}
+      <input ref={input} id={id} type="search" className="input" value={value}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        onKeyDown={event => {
+          if (event.key !== "Escape" || !value || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault(); event.stopPropagation(); onChange("");
+        }}
         placeholder={t("files.filter.placeholder")} disabled={disabled}
         onChange={event => onChange(event.currentTarget.value)} />
       {value && <button type="button" className="button button--ghost" disabled={disabled}
-        onClick={() => onChange("")}>{t("files.filter.clear")}</button>}
+        onClick={() => { onChange(""); input.current?.focus(); }}>{t("files.filter.clear")}</button>}
       <div className="file-name-filter__sort">
         <label htmlFor={sortId}>{t("files.sort.label")}</label>
         <select id={sortId} className="select" value={sortOrder} disabled={disabled}
