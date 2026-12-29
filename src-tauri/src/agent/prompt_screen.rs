@@ -21,6 +21,7 @@ pub(super) struct PromptScreen {
     codex_turn_done: bool,
     codex_idle_at: Option<Instant>,
     review_menu_at: Option<Instant>,
+    last_model: Option<String>,
 }
 
 impl PromptScreen {
@@ -42,6 +43,7 @@ impl PromptScreen {
             codex_turn_done: false,
             codex_idle_at: None,
             review_menu_at: None,
+            last_model: None,
         }
     }
 
@@ -127,6 +129,40 @@ impl PromptScreen {
             self.invalid = true;
             self.pending.clear();
         }
+    }
+
+    pub(super) fn changed_codex_model(&mut self) -> Option<String> {
+        let screen = self.parser.screen();
+        let (row, column) = screen.cursor_position();
+        if !(self.codex_idle || self.codex_turn_done)
+            || self.invalid
+            || !self.size_supported
+            || self.awaiting_clear
+            || self.synchronized
+            || !self.pending.is_empty()
+            || !screen.bracketed_paste()
+            || screen.hide_cursor()
+            || column != 2
+            || !screen
+                .cell(row, 0)
+                .is_some_and(|cell| cell.contents() == "›")
+        {
+            return None;
+        }
+        let mut rows = screen
+            .rows(0, screen.size().1.get())
+            .skip(usize::from(row) + 1);
+        let footer = rows.find(|line| !line.trim().is_empty())?;
+        let footer = footer.trim();
+        if footer.starts_with('⚠') || !codex_status_matches(footer, true) {
+            return None;
+        }
+        let model = footer.split_once(' ')?.0;
+        if model.len() > 80 || self.last_model.as_deref() == Some(model) {
+            return None;
+        }
+        self.last_model = Some(model.to_owned());
+        self.last_model.clone()
     }
 
     pub(super) fn resize(&mut self, rows: u16, cols: u16) {
@@ -390,6 +426,10 @@ fn is_codex_plan_footer(line: &str) -> bool {
 /// `⚠ N warning(s) · f2 to view`. The thread title is still covered by the
 /// whole-screen dialog and work markers checked before this.
 fn is_codex_status_line(line: &str) -> bool {
+    codex_status_matches(line, false)
+}
+
+fn codex_status_matches(line: &str, allow_windows_path: bool) -> bool {
     let (status, warnings) = match line.split_once('⚠') {
         Some((status, warnings)) => (status, Some(warnings)),
         None => (line, None),
@@ -430,7 +470,10 @@ fn is_codex_status_line(line: &str) -> bool {
     model_ok
         && segments
             .next()
-            .is_some_and(|directory| directory.starts_with('/') || directory.starts_with('~'))
+            .is_some_and(|directory| {
+                directory.starts_with('/') || directory.starts_with('~')
+                    || (allow_windows_path && matches!(directory.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()))
+            })
 }
 
 #[cfg(test)]
@@ -459,6 +502,30 @@ mod tests {
         );
         screen.settle_for_test();
         screen
+    }
+
+    #[test]
+    fn codex_model_tracks_partial_footer_redraws_not_history_or_menu_rows() {
+        let mut screen = codex_0169_fixture();
+        assert_eq!(
+            screen.changed_codex_model().as_deref(),
+            Some("synthetic-model")
+        );
+        assert_eq!(screen.changed_codex_model(), None);
+        screen.feed(
+            b"\x1b[?2026h\x1b[24;1H\x1b[K  gpt-5.2-sol high \xc2\xb7 D:\\project\x1b[22;3H",
+            Instant::now(),
+        );
+        assert_eq!(screen.changed_codex_model(), None);
+        screen.feed(b"\x1b[?2026l", Instant::now());
+        assert_eq!(screen.changed_codex_model().as_deref(), Some("gpt-5.2-sol"));
+        screen.feed(b"\x1b[24;9H6\x1b[22;3H", Instant::now());
+        assert_eq!(screen.changed_codex_model().as_deref(), Some("gpt-5.6-sol"));
+        screen.feed(
+            b"\x1b[20;1Hgpt-fake high \xc2\xb7 ~\x1b[24;1H\x1b[K  1. gpt-other\x1b[22;3H",
+            Instant::now(),
+        );
+        assert_eq!(screen.changed_codex_model(), None);
     }
 
     #[test]

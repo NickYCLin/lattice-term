@@ -2811,7 +2811,16 @@ impl AgentRegistry {
 
     fn scan_for_model(&self, session_id: &str, bytes: &[u8]) -> Option<String> {
         let entry = self.get(session_id).ok()?;
-        let found = entry.model_capture.lock().ok()?.feed(bytes)?;
+        let (reported, codex) = {
+            let mut capture = entry.model_capture.lock().ok()?;
+            (capture.feed(bytes), capture.definition_id == "codex")
+        };
+        let footer = if codex {
+            entry.prompt_screen.lock().ok()?.changed_codex_model()
+        } else {
+            None
+        };
+        let found = footer.or(reported)?;
 
         let mut summary = entry.summary.lock().ok()?;
         if summary.model.as_deref() == Some(found.as_str()) {
