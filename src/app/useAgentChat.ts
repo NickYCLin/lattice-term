@@ -549,6 +549,7 @@ export function useAgentChat(
       if (settings.messages.length === 0) { setActiveThreadId(existing.id); return existing; }
       if (settings.sessionSource && (existing.runningTurnId || existing.pendingOperation || existing.pendingInputs?.length)) throw new Error("來源對話仍有待完成的操作。");
       const next = settings.sessionSource ? { ...existing, continuedInSession: true, model: settings.model ?? existing.model,
+        reportedModel: settings.model === undefined ? existing.reportedModel : null,
         items: nativeHistoryItems(settings.messages, existing.createdAt), nativeSyncPending: false } : refreshNativeHistoryMirror(existing, {
         definitionId: settings.definitionId, profileId: settings.accountProfileId, nativeSessionId: settings.nativeSessionId,
         workingDirectory: settings.workingDirectory, title: settings.title, updatedAt: 0, resumable: true,

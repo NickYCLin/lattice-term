@@ -53,6 +53,12 @@ describe("Remote conversation projection", () => {
     const response = { id: "r".repeat(160), value: list, error: null };
     expect(new TextEncoder().encode(JSON.stringify(response)).length).toBeLessThanOrEqual(60 * 1024);
   });
+  it("uses the selected model or the CLI report for a default model", () => {
+    const current = { ...thread(), reportedModel: "gpt-5.2-sol" };
+    expect(remoteThread(current).model).toBe("gpt-5.2-sol");
+    expect(remoteThread({ ...current, model: "gpt-5.6-sol" }).model).toBe("gpt-5.6-sol");
+  });
+
   it("names the project, account and model like the desktop sidebar", () => {
     const value = { ...thread(), workingDirectory: "/data/me/projects/LatticeTerm/", model: "claude-opus-5-5", provider: "cliproxyapi" as const, title: "上傳 TestFlight" };
     const remote = remoteThread(value);

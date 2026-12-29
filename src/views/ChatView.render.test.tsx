@@ -257,6 +257,15 @@ describe("ChatView", () => {
     expect(html).toContain('notes.txt');
     expect(html).not.toContain('aria-label="查看圖片：notes.txt"');
   });
+  it.each(["gpt-5.6-sol", ""])("keeps the sidebar and composer aligned for model '%s'", model => {
+    const thread = fakeThread({ workingDirectory: "D:/project/LatticeTerm", model, reportedModel: "gpt-5.2-sol", provider: "cliproxyapi" });
+    const markup = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id }));
+    const expected = model || "gpt-5.2-sol";
+    expect(markup).toContain(`模型: ${expected}`);
+    expect(markup).toContain(`title="${expected}"`);
+    if (model) expect(markup).not.toContain("gpt-5.2-sol");
+  });
+
   it("uses the shared composer with a short model label and actual access", () => {
     const thread = fakeThread({ workingDirectory: "D:/project/LatticeTerm", model: "gpt-5.6-sol", permission: "readOnly" });
     const markup = render(fakeChatApi({ threads: [thread], activeThreadId: thread.id }));

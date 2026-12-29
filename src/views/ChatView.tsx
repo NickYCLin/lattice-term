@@ -5,6 +5,7 @@ import { MemorySaveButton } from "../components/chat/MemorySaveButton";
 import { NativeRecordView, NativeHistoryAccess } from "../components/chat/NativeRecordView";
 import { ComposerPermissionMenu } from "../components/chat/ComposerPermissionMenu";
 import { recordRecentProject } from "../app/recentProjects";
+import { threadModelLabel } from "../app/modelDisplayLabel";
 import { chatToolRows, presentTool, toolHasProtectedContent, type ToolPresentation } from "../app/toolPresentation";
 import { ConversationTimeline } from "../components/chat/ConversationTimeline";
 import { ReadableToolCard } from "../components/chat/ReadableToolCard";
@@ -598,7 +599,7 @@ export function ChatView({
                       <ConversationMetadata compact at={thread.updatedAt} labels={conversationLabels({ definitionId: thread.definitionId,
                         provider: thread.reportedProvider,
                         directApi: thread.provider === "cliproxyapi" && !thread.nativeSessionId,
-                        model: thread.reportedModel ?? thread.model, workingDirectory: thread.workingDirectory,
+                        model: threadModelLabel(thread), workingDirectory: thread.workingDirectory,
                         endpoint: thread.provider ? (() => { const proxy = proxies.find(entry => entry.id === thread.proxyId); return proxy ? cliProxyLabel(proxy) : "CLIProxyAPI"; })() : null,
                         account: accountProfiles.find(entry => entry.id === thread.accountProfileId)?.name })} />
                   </ConversationListIdentity>
@@ -1193,7 +1194,7 @@ export function ThreadPane({
   }
 
   const composerModelLabel = activeProfileMissing ? t("accountModel.missing")
-    : thread.model || thread.reportedModel || selectedOption?.modelLabel || t("chat.model.default");
+    : threadModelLabel(thread) || selectedOption?.modelLabel || t("chat.model.default");
   const latestReply = [...thread.items].reverse().find((item): item is Extract<ChatItem, { type: "text" }> => item.type === "text");
 
   return (
@@ -1340,7 +1341,7 @@ export function ThreadPane({
       {latestGoal?.type === "goal" && <GoalProgress goal={latestGoal.goal} compact activity={
         !running ? "idle" : awaitingTurnApproval(thread) ? "attention" : "running"
       } />}
-      {statusOpen && <ChatStatus model={thread.model} directory={thread.workingDirectory} context={runtimeStatus?.contextUsage} rateLimits={runtimeStatus?.rateLimits}
+      {statusOpen && <ChatStatus model={threadModelLabel(thread)} directory={thread.workingDirectory} context={runtimeStatus?.contextUsage} rateLimits={runtimeStatus?.rateLimits}
         state={t(running ? "agents.state.working" : "agents.state.idle")} onClose={() => setStatusOpen(false)} />}
       <div className={`chat-workspace${toolsOpen ? " chat-workspace--tools" : ""}`}>
       <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onWheel={onWheel}>

@@ -14,6 +14,7 @@ async function setup(accountProfileId: string | null = null, definitionId: "code
   const container = installFakeDom();
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
   const original = { ...createThread({ definitionId, model: "", permission: "ask", workingDirectory: "/synthetic", accountProfileId }, "source", 1),
+    reportedModel: "previous-model",
     nativeSessionId: "native-source", items: items ?? [{ type: "user" as const, id: "prompt", text: "original", at: 1 }, { type: "text" as const, id: "reply", text: "source reply" }] };
   const values = new Map([["latticeterm.agentChat.v1", JSON.stringify([original])]]);
   vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) });
@@ -105,6 +106,7 @@ it.each(["codex", "claude"] as const)("validates a %s PTY source, refreshes its 
     await act(async () => { runtime.chat.importNativeConversation({ definitionId, nativeSessionId: "native-source", workingDirectory: "/synthetic", title: "source", accountProfileId: null,
       sessionSource: true, model: "source-model", messages: history.map(row => ({ role: row.type === "user" ? "user" : "assistant", text: "text" in row ? row.text : "", nativeTurnId: "nativeTurnId" in row ? row.nativeTurnId : undefined, nativeMessageId: "nativeMessageId" in row ? row.nativeMessageId : undefined })) }); });
     expect(runtime.chat.getThread("source")?.continuedInSession).toBe(true);
+    expect(runtime.chat.getThread("source")).toMatchObject({ model: "source-model", reportedModel: null });
     expect(runtime.chat.getThread("source")?.items).toHaveLength(4);
     await expect(runtime.chat.nativeFork("source", "分支")).rejects.toThrow("idle");
     const boundary = runtime.chat.getThread("source")!.items[3].id;
