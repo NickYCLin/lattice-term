@@ -49,14 +49,21 @@ export function ComposerMenu({ label, trigger, className, disabled, open, onOpen
     }}>{trigger}</button>
     {open && !disabled && createPortal(<div ref={menu} id={id} className="composer-menu" role={searchable ? "dialog" : "menu"} tabIndex={-1}
       aria-label={label} style={position} onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.defaultPrevented) return;
         if (event.key === "Tab") { close(); return; }
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
-        if ((event.target as HTMLElement).tagName === "INPUT" && event.key !== "ArrowDown") return;
+        const inSearch = (event.target as HTMLElement).tagName === "INPUT";
+        if (inSearch && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)'));
         const index = items.indexOf(document.activeElement as HTMLButtonElement);
         if ((event.key === "Enter" || event.key === " ") && index >= 0) { event.preventDefault(); items[index].click(); return; }
-        const next = index < 0 && event.key === "ArrowDown" ? 0 : menuNavigationIndex(event.key, index, items.length);
+        if (searchable && items.length && ((index === 0 && event.key === "ArrowUp") ||
+          (index === items.length - 1 && event.key === "ArrowDown"))) {
+          const search = event.currentTarget.querySelector<HTMLInputElement>("input");
+          if (search) { event.preventDefault(); search.focus(); return; }
+        }
+        const next = inSearch && event.key === "ArrowUp" ? items.length - 1
+          : index < 0 && event.key === "ArrowDown" ? 0 : menuNavigationIndex(event.key, index, items.length);
         if (next !== null) { event.preventDefault(); items[next]?.focus(); }
       }}>{children(() => close())}</div>, document.body)}
   </>;

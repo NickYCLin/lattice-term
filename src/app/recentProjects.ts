@@ -19,10 +19,12 @@ export function projectCandidates(rows: readonly RecentProject[]): RecentProject
 }
 export function checkedRecentProjects(rows: readonly RecentProject[], identities: readonly { path: string; canonicalPath: string | null }[], query = ""): CheckedProject[] {
   const verified = new Map(identities.map(row => [row.path, row.canonicalPath]));
-  const seen = new Set<string>(), needle = query.trim().toLocaleLowerCase();
+  const searchable = (path: string) => path.normalize().replace(/\\/g, "/").toLowerCase();
+  const seen = new Set<string>(), needle = searchable(query.trim());
   return projectCandidates(rows).flatMap(row => {
     const canonicalPath = verified.get(row.path) ?? null, key = projectDirectoryKey(canonicalPath ?? row.path);
-    if (seen.has(key)) return []; seen.add(key);
-    return row.path.toLocaleLowerCase().includes(needle) || canonicalPath?.toLocaleLowerCase().includes(needle) ? [{ ...row, canonicalPath }] : [];
+    if (seen.has(key) || !(searchable(row.path).includes(needle) || (canonicalPath && searchable(canonicalPath).includes(needle)))) return [];
+    seen.add(key);
+    return [{ ...row, canonicalPath }];
   }).slice(0,8);
 }

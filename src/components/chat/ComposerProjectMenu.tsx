@@ -39,9 +39,12 @@ export function ComposerProjectMenu({ workingDirectory, disabled, candidates, on
             const ticket = generation.current; setChoosing(true); setProblem(false);
             void invoke<{ path: string; canonicalPath: string | null }[]>("project_directory_identities", { paths: [row.path] }).then(next => {
               if (ticket !== generation.current || !live.current.open || live.current.disabled) return;
-              if (next?.find(item => item.path === row.path)?.canonicalPath) { close(); onChange(row.path); }
+              const verified = next?.find(item => item.path === row.path)?.canonicalPath;
+              if (verified && verified === row.canonicalPath) { close(); onChange(row.path); }
               else { setIdentities(current => current.map(item => item.path === row.path ? { ...item, canonicalPath:null } : item)); setProblem(true); }
-            }).catch(() => setProblem(true)).finally(() => { if (ticket === generation.current) setChoosing(false); });
+            }).catch(() => {
+              if (ticket === generation.current && live.current.open && !live.current.disabled) setProblem(true);
+            }).finally(() => { if (ticket === generation.current) setChoosing(false); });
           }}><span>{displayPath(row.path).split(/[\\/]/).filter(Boolean).pop() ?? displayPath(row.path)}</span><small>{displayPath(row.path)}{!loading && !row.canonicalPath ? ` · ${t("chat.projects.unavailable")}` : ""}</small></button>)}
         <button type="button" role="menuitem" className="composer-menu__item" disabled={choosing} onClick={() => { close(); onChange(""); }}>{t("chat.directory.none")}</button>
         <button type="button" role="menuitem" className="composer-menu__item" disabled={choosing} onClick={() => { close(); onChoose(); }}>{t("chat.projects.other")}</button>

@@ -26,7 +26,7 @@ beforeEach(()=>{
   getBoundingClientRect:{configurable:true,value:function(this:HostNode){return this.tagName==="BUTTON"?{left:280,top:550,bottom:580,height:30}:{height:240};}},
   contains:{configurable:true,value:function(this:HostNode,node:HostNode){return allNodes(this).includes(node);}},
   querySelectorAll:{configurable:true,value:function(this:HostNode,selector:string){return allNodes(this).filter(node=>selector.startsWith("input,")?node.tagName==="INPUT"||props(node)["aria-checked"]===true:node.tagName==="BUTTON"&&String(props(node).role).startsWith("menuitem")&&!props(node).disabled);}},
-  querySelector:{configurable:true,value:function(this:HostNode,selector:string){return (this as unknown as {querySelectorAll:(s:string)=>HostNode[]}).querySelectorAll(selector)[0]??null;}},
+  querySelector:{configurable:true,value:function(this:HostNode,selector:string){return selector==="input" ? allNodes(this).find(node=>node.tagName==="INPUT") : (this as unknown as {querySelectorAll:(s:string)=>HostNode[]}).querySelectorAll(selector)[0]??null;}},
   click:{configurable:true,value:function(this:HostNode){props(this).onClick();}},
  });
  vi.spyOn(HostNode.prototype,"focus").mockImplementation(function(this:HostNode){Object.assign(document,{activeElement:this});});
@@ -55,6 +55,10 @@ it("shows deduplicated recent folders, disables missing paths, searches and only
  const input=allNodes(host).find(node=>node.tagName==="INPUT")!;await act(async()=>props(input).onChange({target:{value:"alias"}}));expect(buttons()).toHaveLength(3);
  await act(async()=>root.render(<I18nProvider locale="zh-TW"><ComposerProjectMenu workingDirectory="" disabled={false} candidates={rows.map(row=>({...row,at:row.at+1}))} onChoose={choose} onChange={change}/></I18nProvider>));
  expect(props(input).value).toBe("alias");expect(invoke).toHaveBeenCalledTimes(1);
+ await key(popup(),"ArrowUp");expect(document.activeElement).toBe(buttons()[2]);
+ await key(popup(),"ArrowDown");expect(document.activeElement).toBe(input);
+ await key(popup(),"ArrowDown");expect(document.activeElement).toBe(buttons()[0]);
+ await key(popup(),"ArrowUp");expect(document.activeElement).toBe(input);
  await click(buttons()[0]);expect(change).toHaveBeenCalledWith("/synthetic/alias");expect(invoke).toHaveBeenLastCalledWith("project_directory_identities",{paths:["/synthetic/alias"]});
  await click(trigger());await click(buttons().find(node=>node.textContent==="一般對話")!);expect(change).toHaveBeenCalledWith("");
  await click(trigger());await click(buttons().find(node=>node.textContent==="選擇其他資料夾…")!);expect(choose).toHaveBeenCalledOnce();
@@ -66,6 +70,21 @@ it("does not select a folder deleted after opening or apply a late result after 
  await key(popup(),"Escape");invoke.mockResolvedValue([{path:"/synthetic/real",canonicalPath:"/synthetic/real"}]);await click(trigger());
  let finish!:(value:unknown)=>void;invoke.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));await click(buttons()[0]);await key(popup(),"Escape");
  await act(async()=>finish([{path:"/synthetic/real",canonicalPath:"/synthetic/real"}]));expect(change).not.toHaveBeenCalled();
+});
+it("rejects retargeted folders and ignores verification errors from a previous opening", async () => {
+ const path = "/synthetic/link", change = vi.fn();
+ invoke.mockResolvedValue([{ path, canonicalPath: "/synthetic/initial" }]);
+ await act(async () => root.render(<I18nProvider locale="en"><ComposerProjectMenu workingDirectory="" disabled={false}
+   candidates={[{path,at:1}]} onChoose={vi.fn()} onChange={change}/></I18nProvider>));
+ await click(trigger());
+ invoke.mockResolvedValueOnce([{path, canonicalPath:"/synthetic/different"}]);
+ await click(buttons()[0]); expect(change).not.toHaveBeenCalled(); expect(props(buttons()[0]).disabled).toBe(true);
+ await key(popup(),"Escape"); await click(trigger());
+ let reject!: () => void;
+ invoke.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+ await click(buttons()[0]); await key(popup(),"Escape"); await click(trigger());
+ await act(async () => reject());
+ expect(allNodes(host).some(node => props(node).role === "alert")).toBe(false);
 });
 it("clamps composer menus inside short and narrow viewports",()=>{
  for(const width of [320,760,1280]){const result=composerMenuPosition({left:width-20,top:550,bottom:580},360,800,{width,height:600});expect(result.left).toBeGreaterThanOrEqual(8);expect(result.left+result.width).toBeLessThanOrEqual(width-8);expect(result.top+result.maxHeight).toBeLessThanOrEqual(600-8);}
