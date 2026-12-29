@@ -39,7 +39,7 @@ export function CommandPalette({
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -51,19 +51,20 @@ export function CommandPalette({
   });
 
   const entries = useMemo(() => {
-    const term = query.trim().toLowerCase();
+    const term = query.trim().normalize().toLowerCase();
+    const tokens = term.split(/\s+/);
 
-    const matchedCommands = commands.filter(
-      (command) =>
-        !term ||
-        `${command.label} ${command.hint ?? ""} ${command.group}`
-          .toLowerCase()
-          .includes(term),
-    );
+    const matchedCommands = commands.filter(command => {
+      if (!term) return true;
+      const text = [command.label, command.hint, command.group, command.keys?.join("+")]
+        .join(" ").normalize().toLowerCase();
+      return tokens.every(token => text.includes(token));
+    });
 
-    const matchedProfiles = profiles
-      .filter((profile) => matchesSearch(profile, query))
-      .slice(0, 8)
+    const results = term ? profiles.filter(profile => matchesSearch(profile, term)) : profiles.slice(0, 8);
+    const exact = (profile: ConnectionProfile) =>
+      profile.name.normalize().toLowerCase() === term || profile.hostname.toLowerCase() === term;
+    const matchedProfiles = (term ? [...results.filter(exact), ...results.filter(profile => !exact(profile))] : results)
       .map<Command>((profile) => ({
         id: `profile:${profile.id}`,
         label: profile.name,
@@ -76,29 +77,27 @@ export function CommandPalette({
     return [...matchedProfiles, ...matchedCommands];
   }, [commands, profiles, query, onSelectProfile, t]);
 
-  useEffect(() => {
-    setActive(0);
-  }, [query]);
+  const active = Math.max(0, entries.findIndex(entry => entry.id === activeId));
 
   useEffect(() => {
     listRef.current
       ?.querySelector('[data-active="true"]')
       ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, query, entries[active]?.id]);
 
   function onKeyDown(event: ReactKeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.defaultPrevented) return;
+    if (!entries.length) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => (entries.length ? (index + 1) % entries.length : 0));
+      setActiveId(entries[(active + 1) % entries.length]?.id ?? null);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((index) =>
-        entries.length ? (index - 1 + entries.length) % entries.length : 0,
-      );
+      setActiveId(entries[(active - 1 + entries.length) % entries.length]?.id ?? null);
     } else if (event.key === "Enter") {
       event.preventDefault();
       const entry = entries[active];
-      if (entry) {
+      if (entry && !event.repeat) {
         entry.run();
         onClose();
       }
@@ -127,12 +126,12 @@ export function CommandPalette({
             ref={inputRef}
             role="combobox"
             value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onChange={(event) => { setQuery(event.currentTarget.value); setActiveId(null); }}
             placeholder={t("palette.placeholder")}
             aria-label={t("palette.placeholder")}
             aria-autocomplete="list"
             aria-expanded={entries.length > 0}
-            aria-controls="palette-list"
+            aria-controls={entries.length ? "palette-list" : undefined}
             aria-activedescendant={
               entries[active] ? `palette-option-${active}` : undefined
             }
@@ -144,7 +143,7 @@ export function CommandPalette({
         </div>
 
         {entries.length === 0 ? (
-          <p className="palette__empty">{t("palette.empty", { query })}</p>
+          <p className="palette__empty" role="status">{t("palette.empty", { query })}</p>
         ) : (
           <ul className="palette__list" id="palette-list" ref={listRef} role="listbox">
             {entries.map((entry, index) => {
@@ -162,7 +161,7 @@ export function CommandPalette({
                     aria-selected={index === active}
                     data-active={index === active}
                     className={`palette__item${index === active ? " is-active" : ""}`}
-                    onMouseEnter={() => setActive(index)}
+                    onMouseMove={() => setActiveId(entry.id)}
                     onClick={() => {
                       entry.run();
                       onClose();

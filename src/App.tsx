@@ -1058,7 +1058,7 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
   // Global shortcuts. Anything typed into a field is left alone.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (textEditor.active) return;
+      if (textEditor.active || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target instanceof HTMLInputElement ||
@@ -1068,13 +1068,13 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setPaletteOpen((open) => !open);
+        if (!event.repeat) setPaletteOpen((open) => !open);
         return;
       }
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
-        toggleResourceSidebar();
+        if (!event.repeat) toggleResourceSidebar();
         return;
       }
 
@@ -1084,6 +1084,7 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
         event.key.toLowerCase() === "u"
       ) {
         event.preventDefault();
+        if (event.repeat) return;
         setView((current) => {
           if (current === "activity") return activityReturnViewRef.current;
           activityReturnViewRef.current = current;

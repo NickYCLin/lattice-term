@@ -30,7 +30,8 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
       if (
         element.hidden ||
         element.tabIndex < 0 ||
-        element.closest('[hidden], [aria-hidden="true"]')
+        element.matches?.(":disabled, input[type=hidden]") ||
+        element.closest('[hidden], [inert], [aria-hidden="true"]')
       ) {
         return false;
       }
@@ -106,6 +107,7 @@ export function useModalFocus({
     });
 
     function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       const dialog = dialogRef.current;
       if (!dialog || !isTopmostModal(dialog)) return;
       if (
