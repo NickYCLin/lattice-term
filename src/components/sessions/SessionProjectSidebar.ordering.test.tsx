@@ -17,7 +17,7 @@ const projects: SessionSidebarProjectItem[] = [{ nodeId: remote, projectId: "rem
 const live = [{ id: remote, defaultParentId: null }, { id: "session:ssh:fixture", defaultParentId: remote }];
 const actions = { onCreateFolder: vi.fn(), onRenameFolder: vi.fn(), onDeleteFolder: vi.fn(), onRemoveProject: vi.fn(), onRevealNode: vi.fn(), onMove: vi.fn() };
 function render() {
-  root.render(<I18nProvider locale="zh-TW"><SessionProjectSidebar projects={projects} layout={layout} activeSessionId={null} choosingProject={false} chooseError={false}
+  root.render(<I18nProvider locale="zh-TW"><SessionProjectSidebar projects={projects} layout={layout} activeSessionId={null} choosingProject={false}
     onMobileClose={() => {}} onChooseProject={() => {}} onLaunchProject={() => {}} onSelect={() => {}} onRemove={() => {}} onQuickLaunch={() => {}}
     onExportWorkspace={() => {}} onImportWorkspace={() => {}} onClearWorkspace={() => {}} onToggleFolder={() => {}} {...actions} /></I18nProvider>);
 }

@@ -1838,13 +1838,6 @@
   background: var(--surface-solid);
 }
 
-.session-projects__error {
-  margin: 0 var(--space-2) var(--space-2);
-  color: var(--danger);
-  font-size: var(--text-2xs);
-  line-height: 1.4;
-}
-
 .session-projects__search {
   position: relative;
   z-index: 8;

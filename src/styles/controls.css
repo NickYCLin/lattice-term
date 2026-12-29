@@ -632,6 +632,12 @@ select.select { display: block; }
   padding-top: 2px;
 }
 
+.callout__close {
+  margin-inline-start: auto;
+  align-self: flex-start;
+  flex: none;
+}
+
 .callout__body {
   display: flex;
   flex-direction: column;
@@ -646,6 +652,7 @@ select.select { display: block; }
 }
 
 .callout__text {
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   color: var(--text-muted);
   line-height: 1.6;

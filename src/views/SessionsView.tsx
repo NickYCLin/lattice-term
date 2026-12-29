@@ -1087,19 +1087,17 @@ export function SessionsView({
             ? "terminal.sessionEnded.title"
             : "terminal.sessionClosed.title",
         )}
-        actions={
+        key={latestClosed.notice.at}
+        onDismiss={latestClosed.notice.reconnecting ? undefined : latestClosed.clear}
+        actions={latestClosed.notice.reconnecting && (
           <button
             type="button"
             className="button button--ghost button--sm"
             onClick={latestClosed.clear}
           >
-            {t(
-              latestClosed.notice.reconnecting
-                ? "terminal.sessionClosed.stopReconnecting"
-                : "common.close",
-            )}
+            {t("terminal.sessionClosed.stopReconnecting")}
           </button>
-        }
+        )}
       >
         {t(
           latestClosed.notice.reconnecting
@@ -1215,7 +1213,7 @@ export function SessionsView({
           />
           {!directProjectChat && installedAgents.length === 0 && <p className="dialog__body">{t("terminal.addCli.none")}</p>}
           {newProjectError && (
-            <Callout tone="danger" title={t("terminal.projects.launchFailed")}>
+            <Callout key={newProjectError} tone="danger" title={t("terminal.projects.launchFailed")} onDismiss={() => setNewProjectError(null)}>
               <span className="mono">{newProjectError}</span>
             </Callout>
           )}
@@ -1625,15 +1623,7 @@ export function SessionsView({
       <Callout
         tone={workspaceTransferNotice.tone}
         title={workspaceTransferNotice.title}
-        actions={
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={() => setWorkspaceTransferNotice(null)}
-          >
-            {t("common.close")}
-          </button>
-        }
+        onDismiss={() => setWorkspaceTransferNotice(null)}
       >
         {workspaceTransferNotice.body}
       </Callout>
@@ -1644,15 +1634,7 @@ export function SessionsView({
       <Callout
         tone="danger"
         title={addCliError.title}
-        actions={
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={() => setAddCliError(null)}
-          >
-            {t("common.close")}
-          </button>
-        }
+        onDismiss={() => setAddCliError(null)}
       >
         {addCliError.body}
       </Callout>
@@ -1787,7 +1769,6 @@ export function SessionsView({
       layout={reconciledSidebarLayout}
       activeSessionId={active?.sessionId ?? null}
       choosingProject={choosingProject}
-      chooseError={Boolean(newProjectError && !newProjectDialog)}
       mobileOpen={mobileTreeOpen}
       onMobileClose={() => setMobileTreeOpen(false)}
       onChooseProject={() => void chooseProjectDirectory()}
@@ -2011,6 +1992,14 @@ export function SessionsView({
     </>
   );
 
+  const chooseProjectCallout = newProjectError && !newProjectDialog ? (
+    <div className="session-notice" role="alert">
+      <Callout tone="danger" title={t("terminal.projects.chooseFailed")} onDismiss={() => setNewProjectError(null)}>
+        {newProjectError}
+      </Callout>
+    </div>
+  ) : null;
+
   const storageCallout = recovery.projectStorageError ? (
     <div className="session-notice">
       <Callout tone="warn">{t("workspace.recovery.error")}</Callout>
@@ -2026,15 +2015,7 @@ export function SessionsView({
       <Callout
         tone="warn"
         title={t("terminal.projects.savedStartTitle")}
-        actions={
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={() => setSavedStartError(null)}
-          >
-            {t("common.close")}
-          </button>
-        }
+        onDismiss={() => setSavedStartError(null)}
       >
         {savedStartError}
       </Callout>
@@ -2046,15 +2027,7 @@ export function SessionsView({
       <Callout
         tone="warn"
         title={t("terminal.projects.syncNativeFailedTitle")}
-        actions={
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={() => setNativeSyncError(null)}
-          >
-            {t("common.close")}
-          </button>
-        }
+        onDismiss={() => setNativeSyncError(null)}
       >
         {nativeSyncError}
       </Callout>
@@ -2071,13 +2044,7 @@ export function SessionsView({
         {addCliErrorCallout}
         {nativeSyncCallout}
         {savedStartCallout}
-        {newProjectError && !newProjectDialog && (
-          <div className="session-notice">
-            <Callout tone="danger" title={t("terminal.projects.chooseFailed")}>
-              <span className="mono">{newProjectError}</span>
-            </Callout>
-          </div>
-        )}
+        {chooseProjectCallout}
         <div className="terminal-workspace__body">
           {mobileTreeOpen && (
             <div
@@ -2166,7 +2133,7 @@ export function SessionsView({
           <Callout
             tone="warn"
             title={t("terminal.disconnect")}
-            actions={<button type="button" className="button button--ghost button--sm" onClick={sessionClose.dismiss}>{t("common.close")}</button>}
+            onDismiss={sessionClose.dismiss}
           >
             {sessionClose.error}
           </Callout>
@@ -2174,22 +2141,15 @@ export function SessionsView({
       )}
       {workspaceTransferCallout}
       {addCliErrorCallout}
-        {nativeSyncCallout}
-        {savedStartCallout}
+      {nativeSyncCallout}
+      {savedStartCallout}
+      {chooseProjectCallout}
       {relocationNotice && (
         <div className="session-notice">
           <Callout
             tone="warn"
             title={t("terminal.directory.partialCloseTitle")}
-            actions={
-              <button
-                type="button"
-                className="button button--ghost button--sm"
-                onClick={() => setRelocationNotice(null)}
-              >
-                {t("common.close")}
-              </button>
-            }
+            onDismiss={() => setRelocationNotice(null)}
           >
             {relocationNotice}
           </Callout>
@@ -2200,15 +2160,8 @@ export function SessionsView({
           <Callout
             tone="danger"
             title={t("terminal.directory.failedTitle")}
-            actions={
-              <button
-                type="button"
-                className="button button--ghost button--sm"
-                onClick={() => setRelocationError(null)}
-              >
-                {t("common.close")}
-              </button>
-            }
+            onDismiss={() => setRelocationError(null)}
+            key={relocationError}
           >
             <span className="mono">{relocationError}</span>
           </Callout>
@@ -2613,7 +2566,7 @@ export function SessionsView({
                   </span>
                 )}
               </div>
-              <AgentStartupNotice unconfirmed={!dismissedStartupNotices.has(memberId) && group.members.some(member =>
+              <AgentStartupNotice key={memberId} unconfirmed={visible && groupActive && !dismissedStartupNotices.has(memberId) && group.members.some(member =>
                 member.sessionId === memberId && member.startupInputUnconfirmed)}
                 onDismiss={() => setDismissedStartupNotices(prev => new Set(prev).add(memberId))} />
               <div className="cli-panes">

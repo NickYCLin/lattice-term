@@ -65,7 +65,6 @@ describe("session project sidebar", () => {
           layout={layout}
           activeSessionId="agent-claude"
           choosingProject={false}
-          chooseError={false}
           mobileOpen
           onMobileClose={vi.fn()}
           onChooseProject={vi.fn()}
@@ -138,7 +137,6 @@ describe("session project sidebar", () => {
           layout={layout}
           activeSessionId={null}
           choosingProject={false}
-          chooseError={false}
           mobileOpen={false}
           onMobileClose={vi.fn()}
           onChooseProject={vi.fn()}

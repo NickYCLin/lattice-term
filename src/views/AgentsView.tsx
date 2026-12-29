@@ -746,12 +746,12 @@ export function AgentsView({
         </Callout>
       )}
       {error && (
-        <Callout tone="danger" title={t("agents.operation.failed")}>
+        <Callout key={error} tone="danger" title={t("agents.operation.failed")} onDismiss={() => setError(null)}>
           <span className="mono">{error}</span>
         </Callout>
       )}
       {copyProblem && (
-        <Callout tone="danger" title={t("common.copyFailed.title")}>
+        <Callout key={copyProblem} tone="danger" title={t("common.copyFailed.title")} onDismiss={() => setCopyProblem(null)}>
           <span className="mono">{copyProblem}</span>
         </Callout>
       )}
@@ -1661,7 +1661,7 @@ export function AgentsView({
           </label>
         </div>
         {pacingError && (
-          <Callout tone="danger" title={t("agents.pacing.errorTitle")}>
+          <Callout key={pacingError} tone="danger" title={t("agents.pacing.errorTitle")} onDismiss={() => setPacingError(null)}>
             <span className="mono agents-broadcast__error">{pacingError}</span>
           </Callout>
         )}

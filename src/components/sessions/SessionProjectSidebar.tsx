@@ -121,7 +121,6 @@ export function SessionProjectSidebar({
   layout,
   activeSessionId,
   choosingProject,
-  chooseError,
   mobileOpen = false,
   onMobileClose,
   onChooseProject,
@@ -146,7 +145,6 @@ export function SessionProjectSidebar({
   layout: SessionSidebarLayout;
   activeSessionId: string | null;
   choosingProject: boolean;
-  chooseError: boolean;
   mobileOpen?: boolean;
   onMobileClose: () => void;
   onChooseProject: () => void;
@@ -959,11 +957,6 @@ export function SessionProjectSidebar({
           </section>
         )}
       </div>
-      {chooseError && (
-        <div className="session-projects__error" role="alert">
-          {t("terminal.projects.chooseFailed")}
-        </div>
-      )}
       <div
         className="session-projects__search"
         onBlur={(event) => {
