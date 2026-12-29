@@ -800,6 +800,7 @@ export const messages: Messages = {
   "terminal.addCli.none": "설치되지 않음 CLI detected",
   "terminal.addCli.failed": "새로운 CLI를 열 수 없습니다.",
   "terminal.addCli.failedBody": "현재 CLI가 유지되었습니다. 다시 시도하십시오.",
+  "terminal.addCli.limitReached": "동시에 열 수 있는 도우미는 {limit}개입니다. 사용하지 않는 도우미를 닫고 다시 시도하세요.",
   "terminal.quickChat": "빠른 채팅",
   "terminal.quickChat.hint": "홈 폴더에서 CLI를 열고, 프로젝트가 필요하지 않습니다.",
   "terminal.projects.generalChat": "일반 채팅",

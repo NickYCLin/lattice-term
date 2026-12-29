@@ -63,7 +63,7 @@ const MAX_QUEUED_PROMPTS: usize = 16;
 /// queued prompts keep the behaviour they had before sessions could hold
 /// each other back.
 const UNLIMITED_ACTIVE_SESSIONS: usize = 0;
-pub const MAX_AGENT_SESSIONS: usize = 32;
+pub const MAX_AGENT_SESSIONS: usize = 64;
 pub const MAX_SAVED_AGENT_PLANS: usize = 32;
 const MAX_OUTPUT_SNAPSHOT_BYTES: usize = 256 * 1024;
 const MAX_REPORT_BYTES: u64 = 4096;
@@ -13747,11 +13747,12 @@ model = "gpt-5.3-codex"
 
     #[test]
     fn active_agent_limit_keeps_output_memory_bounded() {
+        assert!(!agent_session_limit_reached(32));
         assert!(!agent_session_limit_reached(MAX_AGENT_SESSIONS - 1));
         assert!(agent_session_limit_reached(MAX_AGENT_SESSIONS));
         assert_eq!(
             MAX_AGENT_SESSIONS * MAX_OUTPUT_SNAPSHOT_BYTES,
-            8 * 1024 * 1024
+            16 * 1024 * 1024
         );
     }
 

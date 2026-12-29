@@ -824,6 +824,7 @@ export const messages: Messages = {
   "terminal.addCli.none": "没有侦测到已安装的 CLI",
   "terminal.addCli.failed": "无法打开新的 CLI",
   "terminal.addCli.failedBody": "目前的 CLI 都有保留，请稍后再试一次。",
+  "terminal.addCli.limitReached": "已达到同时打开 {limit} 个助手的上限。请先关闭不用的助手再试。",
   "terminal.quickChat": "快速对话",
   "terminal.quickChat.hint": "不选文件夹，直接在用户目录打开 CLI",
   "terminal.projects.generalChat": "一般对话",

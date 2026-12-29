@@ -92,6 +92,7 @@ import {
 } from "../app/workspaceTransfer";
 import { exportTextFile } from "../app/fileExport";
 import { useI18n } from "../i18n/context";
+import { agentLaunchError } from "../app/agentLaunchError";
 import { Callout } from "../components/common/Callout";
 import { ConfirmDialog } from "../components/overlays/ConfirmDialog";
 import {
@@ -918,8 +919,8 @@ export function SessionsView({
       });
       setPendingRevealSessionId(session.sessionId);
       selectMember(group.groupId, session.sessionId);
-    } catch {
-      setAddCliError({ title: t("terminal.addCli.failed"), body: t("terminal.addCli.failedBody") });
+    } catch (reason) {
+      setAddCliError({ title: t("terminal.addCli.failed"), body: agentLaunchError(reason, t, t("terminal.addCli.failedBody")) });
     }
   }
 
@@ -951,10 +952,10 @@ export function SessionsView({
       });
       setPendingRevealSessionId(session.sessionId);
       selectMember(group.groupId, session.sessionId);
-    } catch {
+    } catch (reason) {
       setAddCliError({
         title: t("terminal.addCli.failed"),
-        body: t("terminal.addCli.failedBody"),
+        body: agentLaunchError(reason, t, t("terminal.addCli.failedBody")),
       });
     }
   }
@@ -1156,7 +1157,7 @@ export function SessionsView({
       setPendingRevealSessionId(launched.sessionId);
       onSelect(launched.sessionId);
     } catch (reason) {
-      setNewProjectError(reason instanceof Error ? reason.message : String(reason));
+      setNewProjectError(agentLaunchError(reason, t));
     } finally {
       setLaunchingProjectCli(null);
     }
@@ -1758,7 +1759,7 @@ export function SessionsView({
     } else if (result.status === "failed") {
       setSavedStartError(
         /at most \d+ agent sessions|session limit/i.test(result.detail)
-          ? t("terminal.projects.savedStartLimit")
+          ? agentLaunchError(result.detail, t, t("terminal.projects.savedStartLimit"))
           : t("terminal.projects.savedStartFailed", { detail: result.detail }),
       );
     }

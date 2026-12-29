@@ -1351,6 +1351,7 @@ export const zhTW = {
   "terminal.addCli.none": "沒有偵測到已安裝的助理",
   "terminal.addCli.failed": "無法開啟新的助理",
   "terminal.addCli.failedBody": "目前的助理都有保留，請稍後再試一次。",
+  "terminal.addCli.limitReached": "已開啟 {limit} 個助理，已達上限。請先關閉不用的助理再試一次。",
   "terminal.quickChat": "快速對話",
   "terminal.quickChat.hint": "不選資料夾，直接在使用者目錄開啟助理",
   "terminal.projects.generalChat": "一般對話",

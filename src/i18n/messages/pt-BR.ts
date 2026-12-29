@@ -800,6 +800,7 @@ export const messages: Messages = {
   "terminal.addCli.none": "Nenhum CLI instalado detectado",
   "terminal.addCli.failed": "Não foi possível abrir o novo CLI",
   "terminal.addCli.failedBody": "Os seus actuais CLIs foram mantidos.",
+  "terminal.addCli.limitReached": "O limite de {limit} assistentes abertos foi atingido. Feche um assistente e tente novamente.",
   "terminal.quickChat": "Bate- papo rápido",
   "terminal.quickChat.hint": "Abra uma CLI na sua pasta pessoal, não é necessário nenhum projeto",
   "terminal.projects.generalChat": "Conversas gerais",

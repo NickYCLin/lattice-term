@@ -1377,6 +1377,7 @@ export const en: Messages = {
   "terminal.addCli.none": "No installed CLI detected",
   "terminal.addCli.failed": "Could not open the new CLI",
   "terminal.addCli.failedBody": "Your current CLIs were kept. Please try again.",
+  "terminal.addCli.limitReached": "The limit of {limit} open assistants has been reached. Close an unused assistant and try again.",
   "terminal.quickChat": "Quick chat",
   "terminal.quickChat.hint": "Open a CLI in your home folder, no project needed",
   "terminal.projects.generalChat": "General chats",

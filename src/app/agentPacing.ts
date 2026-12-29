@@ -3,7 +3,7 @@
 const MAX_ACTIVE_SESSIONS_KEY = "latticeterm.agentMaxActive.v1";
 
 /** Mirrors the backend's session ceiling; a larger limit could never bind. */
-export const MAX_ACTIVE_SESSIONS_CEILING = 32;
+export const MAX_ACTIVE_SESSIONS_CEILING = 64;
 
 /** Choices offered in the picker; `null` means no limit. */
 export const ACTIVE_SESSION_LIMIT_CHOICES: readonly (number | null)[] = [

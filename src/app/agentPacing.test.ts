@@ -20,7 +20,9 @@ describe("active session limit", () => {
   it("only keeps a whole number the backend would accept", () => {
     expect(normalizeActiveSessionLimit(3)).toBe(3);
     expect(normalizeActiveSessionLimit(0)).toBeNull();
-    expect(normalizeActiveSessionLimit(33)).toBeNull();
+    expect(normalizeActiveSessionLimit(33)).toBe(33);
+    expect(normalizeActiveSessionLimit(64)).toBe(64);
+    expect(normalizeActiveSessionLimit(65)).toBeNull();
     expect(normalizeActiveSessionLimit(2.5)).toBeNull();
     expect(normalizeActiveSessionLimit("4")).toBeNull();
   });

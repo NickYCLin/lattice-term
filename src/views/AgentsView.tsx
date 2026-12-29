@@ -33,6 +33,7 @@ import { RemoteFleetPanel } from "../components/agents/RemoteFleetPanel";
 import { AgentAccountProfileDialog } from "../components/agents/AgentAccountProfileDialog";
 import { AgentSkillsPanel } from "../components/agents/AgentSkillsPanel";
 import { SharedAgentRulesPanel } from "../components/agents/SharedAgentRulesPanel";
+import { agentLaunchError } from "../app/agentLaunchError";
 import { Callout } from "../components/common/Callout";
 import { ConfirmDialog } from "../components/overlays/ConfirmDialog";
 import { mcpAccessOf, type McpAccess } from "../app/useAgentDaemon";
@@ -415,7 +416,7 @@ export function AgentsView({
     } catch (reason) {
       // Keep the newly added account selected so Launch can retry sign-in.
       setError(t("agents.account.loginLaunchFailed", {
-        detail: reason instanceof Error ? reason.message : String(reason),
+        detail: agentLaunchError(reason, t),
       }));
     } finally {
       setLaunching(null);
@@ -476,7 +477,7 @@ export function AgentsView({
         setError(reason instanceof Error ? reason.message : String(reason));
       });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(agentLaunchError(reason, t));
     } finally {
       setLaunching(null);
     }
@@ -511,7 +512,7 @@ export function AgentsView({
       }
       onOpen(session.sessionId);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(agentLaunchError(reason, t));
     } finally {
       setInstalling(null);
     }

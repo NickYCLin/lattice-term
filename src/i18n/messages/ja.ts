@@ -804,6 +804,7 @@ export const messages: Messages = {
   "terminal.addCli.none": "インストールされていない CLI 検出",
   "terminal.addCli.failed": "新しいCLICを開くことができません",
   "terminal.addCli.failedBody": "現在のCLIが保存されました。もう一度お試しください。",
+  "terminal.addCli.limitReached": "同時に開けるアシスタントは {limit} 件までです。不要なものを閉じて再試行してください。",
   "terminal.quickChat": "クイックチャット",
   "terminal.quickChat.hint": "自宅のフォルダーに CLI を開き、プロジェクトは必要ありません。",
   "terminal.projects.generalChat": "一般的なチャット",
