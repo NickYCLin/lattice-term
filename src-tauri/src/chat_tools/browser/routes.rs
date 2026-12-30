@@ -1,0 +1,293 @@
+use super::{browser_action, peer::Peer, Target};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+struct Routes {
+    active: String,
+    grants: HashMap<String, (Peer, String)>,
+    pending: Option<(String, Arc<Peer>)>,
+    sandbox: bool,
+}
+type Session = Arc<Mutex<Routes>>;
+fn sessions() -> &'static Mutex<HashMap<String, Session>> {
+    static SESSIONS: OnceLock<Mutex<HashMap<String, Session>>> = OnceLock::new();
+    SESSIONS.get_or_init(Mutex::default)
+}
+async fn session(id: &str) -> Option<Session> {
+    sessions().lock().await.get(id).cloned()
+}
+pub async fn disconnect(id: &str) {
+    let removed = sessions().lock().await.remove(id);
+    if let Some(session) = removed {
+        *session.lock().await = Routes::default();
+    }
+}
+pub(super) async fn clear() {
+    sessions().lock().await.clear();
+}
+pub(super) fn port(args: &Value) -> Result<u16, String> {
+    args["port"]
+        .as_u64()
+        .and_then(|value| u16::try_from(value).ok())
+        .filter(|value| *value >= 1024)
+        .ok_or_else(|| "請指定 1024–65535 的本機 CDP 連接埠。".into())
+}
+pub(super) fn shareable(page: &Value) -> bool {
+    page["id"]
+        .as_str()
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        && page["url"]
+            .as_str()
+            .is_some_and(|url| url == "about:blank" || super::http_url(page).is_ok())
+}
+impl Routes {
+    fn active(&self) -> &str {
+        if self.active.is_empty() {
+            "embedded"
+        } else {
+            &self.active
+        }
+    }
+    fn status(&self) -> Value {
+        let mut available = vec!["embedded"];
+        for mode in ["local", "remote"] {
+            if self.grants.contains_key(mode) {
+                available.push(mode);
+            }
+        }
+        if self.sandbox {
+            available.push("sandbox");
+        }
+        json!({"active":self.active(),"available":available})
+    }
+    fn select(&mut self, mode: &str) -> Result<Value, String> {
+        if !(mode == "embedded"
+            || (mode == "sandbox" && self.sandbox)
+            || self.grants.contains_key(mode))
+        {
+            return Err("尚未授權這個瀏覽器。".into());
+        }
+        self.active = mode.into();
+        Ok(self.status())
+    }
+}
+pub async fn status(id: &str) -> Value {
+    if let Some(session) = session(id).await {
+        return session.lock().await.status();
+    }
+    Routes::default().status()
+}
+pub async fn cancel_discovery(id: &str) {
+    if let Some(session) = session(id).await {
+        session.lock().await.pending = None;
+    }
+}
+pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, String> {
+    super::super::checked_id(id)?;
+    let mode = args["mode"].as_str().ok_or("缺少瀏覽器模式。")?;
+    if action == "select" {
+        return select(id, args).await;
+    }
+    let pending = if action == "discover" && matches!(mode, "local" | "remote") {
+        cancel_discovery(id).await;
+        let peer = Peer::connect(args).await?;
+        let choices: Vec<_> = peer.pages().await?.into_iter().filter(shareable).collect();
+        if choices.is_empty() {
+            return Err("沒有可分享的網頁，請先開啟 HTTP 或 HTTPS 分頁。".into());
+        }
+        Some((peer, choices))
+    } else {
+        None
+    };
+    let session = {
+        let mut sessions = sessions().lock().await;
+        if sessions.len() >= 32 && !sessions.contains_key(id) {
+            return Err("請先中斷不再使用的瀏覽器連線。".into());
+        }
+        sessions.entry(id.to_owned()).or_default().clone()
+    };
+    if let Some((peer, choices)) = pending {
+        let pending = Arc::new(peer);
+        let expected = Arc::downgrade(&pending);
+        session.lock().await.pending = Some((mode.into(), pending));
+        let weak_session = Arc::downgrade(&session);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            let Some(session) = weak_session.upgrade() else {
+                return;
+            };
+            let mut routes = session.lock().await;
+            if routes
+                .pending
+                .as_ref()
+                .is_some_and(|(_, peer)| expected.ptr_eq(&Arc::downgrade(peer)))
+            {
+                routes.pending = None;
+            }
+        });
+        return Ok(json!(choices));
+    }
+    let mut routes = session.lock().await;
+    match action {
+        "attach" if matches!(mode, "local" | "remote") => {
+            let (_, pending) = routes
+                .pending
+                .take()
+                .filter(|(source, _)| source == mode)
+                .ok_or("請先讀取分頁。")?;
+            let mut peer = Arc::try_unwrap(pending).map_err(|_| "瀏覽器忙碌中。")?;
+            let pages = peer.pages().await?;
+            let tab = args["tabId"].as_str().ok_or("請選擇分頁。")?;
+            if !pages
+                .iter()
+                .any(|page| shareable(page) && page["id"] == tab && page["url"] == args["url"])
+            {
+                return Err("分頁已變更，請重新讀取。".into());
+            }
+            peer.attach(tab).await?;
+            routes.grants.insert(mode.into(), (peer, tab.into()));
+        }
+        #[cfg(windows)]
+        "attach" if mode == "sandbox" => {
+            super::super::sandbox::open_edge("about:blank").await?;
+            routes.sandbox = true;
+        }
+        _ => return Err("不支援這個瀏覽器模式。".into()),
+    }
+    routes.select(mode)
+}
+pub async fn select(id: &str, args: &Value) -> Result<Value, String> {
+    let mode = args["mode"].as_str().ok_or("缺少瀏覽器模式。")?;
+    if let Some(session) = session(id).await {
+        return session.lock().await.select(mode);
+    }
+    Routes::default().select(mode)
+}
+pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<Value>, String> {
+    let Some(session) = session(id).await else {
+        if args["mode"].as_str().is_some_and(|mode| mode != "embedded") {
+            return Err("瀏覽器授權已失效。".into());
+        }
+        return Ok(None);
+    };
+    let routes = session.lock().await;
+    let mode = routes.active();
+    if args["mode"]
+        .as_str()
+        .is_some_and(|expected| expected != mode)
+    {
+        return Err("瀏覽器已切換，請重新確認畫面。".into());
+    }
+    if mode == "embedded" {
+        return Ok(None);
+    }
+    #[cfg(windows)]
+    if mode == "sandbox" {
+        if !super::super::sandbox::allowed()? {
+            return Err("沙盒電腦控制已關閉。".into());
+        }
+        if action == "navigate" {
+            super::super::sandbox::open_edge(super::http_url(args)?).await?;
+        } else if matches!(action, "click" | "type" | "key" | "scroll")
+            && args["fingerprint"].is_string()
+        {
+            let mut input = args.clone();
+            if action == "scroll" {
+                input["units"] =
+                    json!(-input["delta"].as_f64().ok_or("缺少捲動量。")?.signum() as i32 * 3);
+            }
+            return super::super::computer::action(id, action, input)
+                .await
+                .map(Some);
+        } else if !matches!(action, "screenshot" | "open") {
+            return Err(
+                "沙盒使用畫面操作，請用 computer_screenshot 取得畫面收據，再使用 computer_* 操作。"
+                    .into(),
+            );
+        }
+        return super::super::computer::action(id, "capture", json!({}))
+            .await
+            .map(Some);
+    }
+    let (peer, tab) = routes.grants.get(mode).ok_or("瀏覽器授權已失效。")?;
+    if args["tabId"]
+        .as_str()
+        .is_some_and(|expected| expected != tab)
+        || matches!(action, "new_tab" | "close_tab" | "activate_tab")
+    {
+        return Err("只允許操作已分享的分頁。".into());
+    }
+    browser_action(Target::Shared(peer, tab), action, args.clone())
+        .await
+        .map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unshared_targets_are_inaccessible() {
+        let id = "route-private";
+        assert_eq!(status(id).await["available"], json!(["embedded"]));
+        for mode in ["local", "remote", "sandbox", "unknown"] {
+            assert!(select(id, &json!({"mode":mode,"port":9222})).await.is_err());
+        }
+        for invalid in [json!(0), json!(65536), json!("9222"), json!(80)] {
+            assert!(port(&json!({"port":invalid})).is_err());
+        }
+        for url in [
+            "file:///not-shared",
+            "chrome://settings",
+            "https://u:p@example.org",
+            "http://",
+        ] {
+            assert!(!shareable(&json!({"id":"A".repeat(32),"url":url})));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "Requires Chrome or Edge; uses a temporary local profile"]
+    async fn share_one_tab_switch_and_revoke() -> Result<(), String> {
+        crate::install_rustls_crypto_provider();
+        let browser = tokio::task::spawn_blocking(super::super::launch)
+            .await
+            .unwrap()?;
+        let id = "route-test";
+        let args = json!({"mode":"local","port":browser.port});
+        let pages = configure(id, "discover", &args).await?;
+        let first = &pages[0];
+        let grant =
+            json!({"mode":"local","port":browser.port,"tabId":first["id"],"url":first["url"]});
+        configure(id, "attach", &grant).await?;
+        assert!(super::super::endpoint(id).await.is_err());
+        assert!(select("another", &args).await.is_err());
+        let other = browser_action(Target::Embedded(browser.port), "new_tab", json!({})).await?;
+        let frame = super::super::preview(id).await?;
+        assert_eq!(frame["tabs"].as_array().unwrap().len(), 1);
+        assert_eq!(frame["tabId"], first["id"]);
+        assert!(run(id, "click", &json!({"tabId":other["tabId"]}))
+            .await
+            .is_err());
+        assert!(run(id, "close_tab", &json!({})).await.is_err());
+        let mut remote = grant.clone();
+        remote["mode"] = json!("remote");
+        remote["tabId"] = other["tabId"].clone();
+        configure(id, "discover", &remote).await?;
+        configure(id, "attach", &remote).await?;
+        assert_eq!(super::super::preview(id).await?["tabId"], other["tabId"]);
+        assert!(run(id, "navigate", &grant).await.is_err());
+        select(id, &args).await?;
+        browser_action(Target::Embedded(browser.port), "close_tab", grant.clone()).await?;
+        assert!(run(id, "snapshot", &json!({})).await.is_err());
+        disconnect(id).await;
+        assert!(select(id, &remote).await.is_err());
+        assert_eq!(super::super::targets(browser.port).await?.len(), 1);
+        Ok(())
+    }
+}

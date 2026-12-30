@@ -1,4 +1,6 @@
 //! One isolated Chromium profile per conversation, shared by the viewer and MCP.
+mod peer;
+pub mod routes;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
@@ -152,6 +154,12 @@ pub async fn ensure(id: &str) -> Result<(), String> {
 /// discovery endpoint starts Chromium on its first /json/version request.
 pub async fn endpoint(id: &str) -> Result<String, String> {
     super::checked_id(id)?;
+    if routes::status(id).await["available"]
+        .as_array()
+        .is_some_and(|items| items.len() > 1)
+    {
+        return Err("已啟用多目標模式，請使用原生瀏覽器工具。".into());
+    }
     let mut endpoints = cdp_endpoints().lock().await;
     if let Some(endpoint) = endpoints.get(id) {
         return Ok(format!("http://127.0.0.1:{}", endpoint.port));
@@ -284,12 +292,14 @@ async fn serve_discovery(
     Ok(())
 }
 pub async fn close(id: &str) {
+    routes::disconnect(id).await;
     if let Some(endpoint) = cdp_endpoints().lock().await.remove(id) {
         endpoint.task.abort();
     }
     registry().lock().await.remove(id);
 }
 pub async fn close_all() {
+    routes::clear().await;
     for (_, endpoint) in cdp_endpoints().lock().await.drain() {
         endpoint.task.abort();
     }
@@ -298,14 +308,15 @@ pub async fn close_all() {
 fn browser_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| e.to_string())
 }
-async fn targets(port: u16) -> Result<Vec<Value>, String> {
+async fn discovery(port: u16, resource: &str) -> Result<Vec<u8>, String> {
     let client = browser_client()?;
-    let response = client
-        .get(format!("http://127.0.0.1:{port}/json/list"))
+    let mut response = client
+        .get(format!("http://127.0.0.1:{port}/json/{resource}"))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -315,10 +326,17 @@ async fn targets(port: u16) -> Result<Vec<Value>, String> {
     {
         return Err("瀏覽器資料超過限制。".into());
     }
-    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > 256 * 1024 {
-        return Err("瀏覽器資料超過限制。".into());
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        if bytes.len() + chunk.len() > 256 * 1024 {
+            return Err("瀏覽器資料超過限制。".into());
+        }
+        bytes.extend_from_slice(&chunk);
     }
+    Ok(bytes)
+}
+async fn targets(port: u16) -> Result<Vec<Value>, String> {
+    let bytes = discovery(port, "list").await?;
     let pages: Vec<Value> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     Ok(pages
         .into_iter()
@@ -333,19 +351,36 @@ fn selected_page(pages: &[Value], id: Option<&str>) -> Result<Value, String> {
     page.cloned().ok_or("瀏覽器沒有可用分頁。".into())
 }
 pub async fn preview(id: &str) -> Result<Value, String> {
+    let status = routes::status(id).await;
+    if status["active"] == "sandbox" {
+        return Ok(json!({"image":null,"tabs":[],"route":status}));
+    }
+    if status["active"] != "embedded" {
+        return match routes::run(id, "screenshot", &json!({"mode":status["active"]})).await {
+            Ok(Some(mut frame)) => {
+                frame["route"] = status;
+                Ok(frame)
+            }
+            _ => Ok(
+                json!({"image":null,"tabs":[],"route":status,"notice":"分享的分頁無法連線，請重新選擇。"}),
+            ),
+        };
+    }
     let browsers = registry().lock().await;
     let Some(browser) = browsers.get(id) else {
-        return Ok(json!({"image":null,"tabs":[]}));
+        return Ok(json!({"image":null,"tabs":[],"route":status}));
     };
-    browser_action(browser, "screenshot", json!({})).await
+    let mut frame = browser_action(Target::Embedded(browser.port), "screenshot", json!({})).await?;
+    frame["route"] = status;
+    Ok(frame)
 }
 async fn tab_action(
-    browser: &Browser,
+    port: u16,
     action: &str,
     args: &Value,
     pages: &[Value],
 ) -> Result<Value, String> {
-    let base = format!("http://127.0.0.1:{}", browser.port);
+    let base = format!("http://127.0.0.1:{port}");
     if action == "new_tab" {
         let page: Value = browser_client()?
             .put(format!("{base}/json/new?about:blank"))
@@ -357,7 +392,7 @@ async fn tab_action(
             .json()
             .await
             .map_err(|e| e.to_string())?;
-        cdp(browser.port, &page, "Page.bringToFront", json!({})).await?;
+        cdp(port, &page, "Page.bringToFront", json!({})).await?;
         return Ok(page);
     }
     let tab_id = args["tabId"]
@@ -366,7 +401,7 @@ async fn tab_action(
         .ok_or("缺少有效的分頁識別碼。")?;
     let page = selected_page(pages, Some(tab_id))?;
     if action == "activate_tab" {
-        cdp(browser.port, &page, "Page.bringToFront", json!({})).await?;
+        cdp(port, &page, "Page.bringToFront", json!({})).await?;
         return Ok(page);
     }
     if pages.len() < 2 {
@@ -383,13 +418,9 @@ async fn tab_action(
         .iter()
         .find(|page| page["id"] != tab_id)
         .ok_or("瀏覽器沒有可用分頁。")?;
-    cdp(browser.port, next, "Page.bringToFront", json!({})).await?;
+    cdp(port, next, "Page.bringToFront", json!({})).await?;
     for _ in 0..10 {
-        if targets(browser.port)
-            .await?
-            .iter()
-            .all(|tab| tab["id"] != tab_id)
-        {
+        if targets(port).await?.iter().all(|tab| tab["id"] != tab_id) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -456,6 +487,12 @@ fn coordinate(args: &Value, name: &str, limit: u64) -> Result<f64, String> {
         .ok_or_else(|| format!("{name} 超出瀏覽器畫面。"))
 }
 pub async fn action(id: &str, action: &str, args: Value) -> Result<Value, String> {
+    if let Some(frame) = routes::run(id, action, &args).await? {
+        return Ok(frame);
+    }
+    if args["mode"].as_str().is_some_and(|mode| mode != "embedded") {
+        return Err("連線已中斷。".into());
+    }
     if args["inputOnly"] == true {
         if !matches!(action, "click" | "type" | "key" | "scroll") || !args["tabId"].is_string() {
             return Err("瀏覽器輸入必須指定分頁及有效操作。".into());
@@ -465,11 +502,49 @@ pub async fn action(id: &str, action: &str, args: Value) -> Result<Value, String
     }
     let browsers = registry().lock().await;
     let browser = browsers.get(id).ok_or("瀏覽器已關閉。")?;
-    browser_action(browser, action, args).await
+    browser_action(Target::Embedded(browser.port), action, args).await
 }
 
-async fn browser_action(browser: &Browser, action: &str, args: Value) -> Result<Value, String> {
-    let pages = targets(browser.port).await?;
+fn http_url(args: &Value) -> Result<&str, String> {
+    let url = args["url"]
+        .as_str()
+        .filter(|url| url.len() <= 4096)
+        .ok_or("缺少網址。")?;
+    let parsed = reqwest::Url::parse(url).map_err(|_| "網址無效。")?;
+    if !["http", "https"].contains(&parsed.scheme())
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("瀏覽器只接受 HTTP／HTTPS 網址。".into());
+    }
+    Ok(url)
+}
+enum Target<'a> {
+    Embedded(u16),
+    Shared(&'a peer::Peer, &'a str),
+}
+impl Target<'_> {
+    async fn pages(&self) -> Result<Vec<Value>, String> {
+        match self {
+            Self::Embedded(port) => targets(*port).await,
+            Self::Shared(peer, tab) => {
+                let page = selected_page(&peer.pages().await?, Some(tab))?;
+                if !routes::shareable(&page) {
+                    return Err("此分頁無法分享。".into());
+                }
+                Ok(vec![page])
+            }
+        }
+    }
+    async fn send(&self, page: &Value, method: &str, params: Value) -> Result<Value, String> {
+        match self {
+            Self::Embedded(port) => cdp(*port, page, method, params).await,
+            Self::Shared(peer, _) => peer.send(method, params).await,
+        }
+    }
+}
+async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result<Value, String> {
+    let pages = target.pages().await?;
     if action == "screenshot" && pages.is_empty() {
         return Ok(json!({"image":null,"tabs":[]}));
     }
@@ -479,11 +554,14 @@ async fn browser_action(browser: &Browser, action: &str, args: Value) -> Result<
         action
     };
     let page = if matches!(action, "new_tab" | "activate_tab" | "close_tab") {
-        tab_action(browser, action, &args, &pages).await?
+        let Target::Embedded(port) = target else {
+            return Err("只允許操作分享的分頁。".into());
+        };
+        tab_action(port, action, &args, &pages).await?
     } else {
         selected_page(&pages, args["tabId"].as_str())?
     };
-    let send = |method: &'static str, params| cdp(browser.port, &page, method, params);
+    let send = |method: &'static str, params| target.send(&page, method, params);
     let metrics = send("Page.getLayoutMetrics", json!({})).await?;
     let width = metrics["cssVisualViewport"]["clientWidth"]
         .as_u64()
@@ -495,17 +573,7 @@ async fn browser_action(browser: &Browser, action: &str, args: Value) -> Result<
         .ok_or("瀏覽器未回報畫面高度。")?;
     match action {
         "navigate" => {
-            let url = args["url"]
-                .as_str()
-                .filter(|url| url.len() <= 4096)
-                .ok_or("缺少網址。")?;
-            let parsed = reqwest::Url::parse(url).map_err(|_| "網址無效。")?;
-            if !["http", "https"].contains(&parsed.scheme())
-                || !parsed.username().is_empty()
-                || parsed.password().is_some()
-            {
-                return Err("瀏覽器只接受 HTTP／HTTPS 網址。".into());
-            }
+            let url = http_url(&args)?;
             send("Page.navigate", json!({"url":url})).await?;
         }
         "reload" => {
@@ -610,14 +678,14 @@ async fn browser_action(browser: &Browser, action: &str, args: Value) -> Result<
     let mut image = Value::Null;
     let mut current = page.clone();
     for _ in 0..20 {
-        current = selected_page(&targets(browser.port).await?, page["id"].as_str())?;
-        match cdp(
-            browser.port,
-            &current,
-            "Page.captureScreenshot",
-            json!({"format":"jpeg","quality":70,"captureBeyondViewport":false}),
-        )
-        .await
+        current = selected_page(&target.pages().await?, page["id"].as_str())?;
+        match target
+            .send(
+                &current,
+                "Page.captureScreenshot",
+                json!({"format":"jpeg","quality":70,"captureBeyondViewport":false}),
+            )
+            .await
         {
             Ok(value) => {
                 image = value["data"].clone();
@@ -632,7 +700,8 @@ async fn browser_action(browser: &Browser, action: &str, args: Value) -> Result<
     let notice = image
         .is_null()
         .then_some("操作已送出，瀏覽器畫面尚未就緒；請重新擷取，不要重複執行剛才的操作。");
-    let tabs: Vec<Value> = targets(browser.port)
+    let tabs: Vec<Value> = target
+        .pages()
         .await?
         .into_iter()
         .map(|tab| json!({"id":tab["id"],"url":tab["url"],"title":tab["title"]}))

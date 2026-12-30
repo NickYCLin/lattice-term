@@ -101,7 +101,7 @@ async fn json_output(mut cmd: Command) -> Result<Value, String> {
         .map_err(|e| format!("無法讀取 Windows Sandbox 回應：{e}"))
 }
 
-pub async fn agent_command(capture: bool) -> Result<Command, String> {
+async fn sandbox_command(capture: bool) -> Result<(PathBuf, String), String> {
     let local = dirs::data_local_dir().ok_or("找不到本機應用程式目錄。")?;
     let aliases = local.join("Microsoft/WindowsApps");
     let winapp = [
@@ -136,6 +136,48 @@ pub async fn agent_command(capture: bool) -> Result<Command, String> {
     {
         return Err("另一個 Windows Sandbox 正在運作。請保存其中的工作並關閉後再試。".into());
     }
+    Ok((winapp, id))
+}
+
+pub async fn open_edge(url: &str) -> Result<(), String> {
+    if !allowed()? {
+        return Err("共用設定已關閉沙箱電腦控制。".into());
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        let (winapp, id) = sandbox_command(true).await?;
+        if !allowed()? {
+            return Err("沙箱權限已變更。".to_owned());
+        }
+        let mut exec = command(&winapp);
+        let uri = reqwest::Url::parse(url).map_err(|_| "網址無效。")?;
+        use base64::Engine;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(uri.as_str());
+        let script = format!("$ErrorActionPreference='Stop'; $url=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')); Start-Process -FilePath ('microsoft-edge:' + $url)");
+        exec.env("WINAPP_CLI_TELEMETRY_OPTOUT", "1").args([
+            "target",
+            "exec",
+            "sandbox",
+            "--expect-sandbox",
+            &id,
+            "--",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &script,
+        ]);
+        let result = exec.output().await.map_err(|error| error.to_string())?;
+        if !result.status.success() {
+            return Err("無法在 Windows Sandbox 開啟 Edge。".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "啟動沙盒瀏覽器逾時。".to_owned())?
+}
+
+pub async fn agent_command(capture: bool) -> Result<Command, String> {
+    let (winapp, id) = sandbox_command(capture).await?;
     let scoped = || {
         let mut cmd = command(&winapp);
         cmd.env("WINAPP_CLI_TELEMETRY_OPTOUT", "1");

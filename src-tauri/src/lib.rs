@@ -3929,6 +3929,26 @@ async fn chat_browser_action(
     registry: State<'_, Arc<crate::agent_chat::AgentChatRegistry>>,
 ) -> Result<serde_json::Value, String> {
     crate::chat_tools::checked_id(&thread_id)?;
+    if action == "cancel_discovery" {
+        crate::chat_tools::browser::routes::cancel_discovery(&thread_id).await;
+        return Ok(serde_json::Value::Null);
+    }
+    if matches!(
+        action.as_str(),
+        "discover" | "attach" | "select" | "disconnect"
+    ) {
+        if action == "disconnect" {
+            registry.close(&thread_id)?;
+            crate::chat_tools::browser::routes::disconnect(&thread_id).await;
+            return Ok(crate::chat_tools::browser::routes::status(&thread_id).await);
+        }
+        let result =
+            crate::chat_tools::browser::routes::configure(&thread_id, &action, &args).await?;
+        if action == "attach" {
+            registry.close(&thread_id)?;
+        }
+        return Ok(result);
+    }
     if action == "close" {
         // The next turn resumes native history with the new CDP endpoint.
         registry.close(&thread_id)?;

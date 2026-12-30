@@ -240,14 +240,20 @@ async fn dispatch(
         {
             for (name, description, properties, required) in [
                 (
+                    "browser_targets", "List the current browser and modes shared with this conversation. Sandbox uses computer_screenshot and computer_* for input.", json!({}), vec![],
+                ),
+                (
+                    "browser_select", "Switch to a user-authorized mode. Read the new screen before input. Never change mode unless requested.",json!({"mode":{"type":"string","enum":["embedded","local","remote","sandbox"]}}),vec!["mode"],
+                ),
+                (
                     "browser_navigate",
-                    "Navigate the conversation's isolated embedded browser (HTTP/HTTPS only).",
+                    "Navigate the selected browser (HTTP/HTTPS only).",
                     json!({"url":{"type":"string"}}),
                     vec!["url"],
                 ),
                 (
                     "browser_screenshot",
-                    "Capture the embedded browser viewport.",
+                    "Capture the selected browser viewport.",
                     json!({}),
                     vec![],
                 ),
@@ -326,7 +332,14 @@ async fn dispatch(
         if !browser_enabled {
             return Err("這個對話未啟用瀏覽器工具。".into());
         }
-        browser::action(id, action, args).await?
+        match action {
+            "targets" => browser::routes::status(id).await,
+            "select" => browser::routes::select(id, &args).await?,
+            "navigate" | "screenshot" | "snapshot" | "click" | "type" | "key" | "scroll" => {
+                browser::action(id, action, args).await?
+            }
+            _ => return Err("Unknown browser tool".into()),
+        }
     } else if let Some(action) = name.strip_prefix("computer_") {
         computer::action(
             id,
