@@ -826,7 +826,84 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
     assert!(state[3].as_f64().unwrap() > 0.0, "{state}");
     let frame = browser_action(target, "screenshot", json!({})).await?;
     assert_eq!(frame["tabId"], tab);
-    assert!(!frame["image"].as_str().unwrap().is_empty());
+    verify_canvas(target, &page, tab).await
+}
+
+#[cfg(test)]
+async fn verify_canvas(target: Target<'_>, page: &Value, tab: &str) -> Result<(), String> {
+    use base64::Engine;
+    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+
+    let setup = r#"(() => {
+        const surface = document.querySelector('canvas');
+        surface.tabIndex = 0;
+        surface.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:10';
+        const context = surface.getContext('2d');
+        const paint = color => {
+            context.fillStyle = color;
+            context.fillRect(0, 0, surface.width, surface.height);
+        };
+        paint('black');
+        surface.onmousemove = event => {
+            if (event.isTrusted && event.buttons === 1 && event.shiftKey && event.clientX === 100) {
+                surface.dataset.dragged = 'yes';
+            }
+        };
+        surface.onmouseup = event => {
+            if (event.isTrusted && !event.buttons && surface.dataset.dragged) surface.dataset.released = 'yes';
+        };
+        surface.onkeydown = event => {
+            if (event.isTrusted && event.ctrlKey && event.code === 'ArrowRight') surface.dataset.chord = 'yes';
+        };
+        surface.onkeyup = event => {
+            if (event.isTrusted && event.key === 'Control' && !event.ctrlKey &&
+                surface.dataset.released && surface.dataset.chord) paint('white');
+        };
+    })()"#;
+    target
+        .send(page, "Runtime.evaluate", json!({"expression":setup}))
+        .await?;
+    for bright in [false, true] {
+        if bright {
+            browser_action(
+                target,
+                "drag",
+                json!({"tabId":tab,"inputOnly":true,"x":20,"y":20,"toX":100,"toY":40,"shift":true}),
+            )
+            .await?;
+            browser_action(
+                target,
+                "key",
+                json!({"tabId":tab,"inputOnly":true,"key":"ArrowRight","ctrl":true}),
+            )
+            .await?;
+        }
+        let frame = browser_action(target, "screenshot", json!({"tabId":tab})).await?;
+        assert_eq!(frame["tabId"], tab);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(frame["image"].as_str().unwrap())
+            .unwrap();
+        let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::Luma);
+        let pixels = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(bytes), options)
+            .decode()
+            .unwrap();
+        let matching = pixels
+            .iter()
+            .filter(|&&pixel| if bright { pixel > 240 } else { pixel < 15 })
+            .count();
+        assert!(
+            matching > pixels.len() * 9 / 10,
+            "bright={bright}, matching={matching}/{}",
+            pixels.len()
+        );
+    }
+    target
+        .send(
+            page,
+            "Runtime.evaluate",
+            json!({"expression":"document.querySelector('canvas').remove(); field.focus()"}),
+        )
+        .await?;
     Ok(())
 }
 
