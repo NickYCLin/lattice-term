@@ -10,6 +10,7 @@ use tokio::net::{TcpListener, TcpStream};
 struct Gateway {
     host: String,
     port: u16,
+    destination: u16,
     workers: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 impl server::Handler for Gateway {
@@ -38,7 +39,8 @@ impl server::Handler for Gateway {
         _: &mut server::Session,
     ) -> Result<(), Self::Error> {
         if host == self.host && port == u32::from(self.port) {
-            if let Ok(mut socket) = TcpStream::connect((self.host.as_str(), self.port)).await {
+            if let Ok(mut socket) = TcpStream::connect((self.host.as_str(), self.destination)).await
+            {
                 reply.accept().await;
                 let worker = tokio::spawn(async move {
                     let _ = tokio::io::copy_bidirectional(&mut channel.into_stream(), &mut socket)
@@ -66,6 +68,9 @@ impl Drop for SshFixture {
 }
 impl SshFixture {
     async fn start(host: String, port: u16) -> Self {
+        Self::mapped(host, port, port).await
+    }
+    async fn mapped(host: String, port: u16, destination: u16) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let gateway_port = listener.local_addr().unwrap().port();
         let mut seed = [0; 32];
@@ -92,7 +97,7 @@ impl SshFixture {
                 tokio::select! {
                     accepted = listener.accept() => {
                         let Ok((socket, _)) = accepted else { break; };
-                        let handler = Gateway { host: host.clone(), port, workers: tasks.clone() };
+                        let handler = Gateway { host: host.clone(), port, destination, workers: tasks.clone() };
                         let config = config.clone();
                         sessions.spawn(async move { if let Ok(session) = server::run_stream(config, socket, handler).await { let _ = session.await; } });
                     }
@@ -138,6 +143,25 @@ impl SshFixture {
         .unwrap();
         (registry, local_port)
     }
+}
+
+pub(crate) async fn loopback_gateway(
+    requested: u16,
+    destination: u16,
+) -> Result<(impl Drop, crate::jump::Gateway), String> {
+    let fixture = SshFixture::mapped("127.0.0.1".into(), requested, destination).await;
+    let profile = serde_json::from_value(serde_json::json!({
+        "id":"loopback","name":"loopback","protocol":"ssh","hostname":"127.0.0.1",
+        "port":fixture.port,"username":"database-fixture","environment":"unassigned",
+        "group":"","tags":[],"favorite":false
+    }))
+    .unwrap();
+    let auth = crate::ssh::AuthMethod::Password {
+        password: "isolated-fixture-only".into(),
+    };
+    let gateway =
+        crate::jump::authenticate_gateway(&profile, Some(fixture.known.clone()), &auth).await?;
+    Ok((fixture, gateway))
 }
 
 #[tokio::test]

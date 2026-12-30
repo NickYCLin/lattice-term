@@ -4,6 +4,8 @@ mod errors;
 mod network_tests;
 #[cfg(test)]
 mod route_tests;
+#[cfg(test)]
+pub(crate) use route_tests::loopback_gateway;
 #[cfg(any(target_os = "ios", test))]
 mod sqlite;
 #[cfg(test)]

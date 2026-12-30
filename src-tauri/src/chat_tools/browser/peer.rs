@@ -112,6 +112,12 @@ impl Peer {
         } else {
             None
         };
+        Self::connect_transport(args, gateway).await
+    }
+    async fn connect_transport(
+        args: &Value,
+        gateway: Option<crate::jump::Gateway>,
+    ) -> Result<Self, String> {
         let (address, port) =
             if let Some(product) = args["product"].as_str().filter(|_| args["mode"] == "local") {
                 let address = profile_endpoint(product)?;
@@ -300,6 +306,64 @@ mod tests {
             let (response, ()) = tokio::join!(super::ssh_version(client), handler);
             assert_eq!(response.is_ok(), status == "200 OK");
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "Requires Chrome or Edge; uses isolated SSH and browser fixtures"]
+    async fn direct_ssh_browser() -> Result<(), String> {
+        use super::super::{browser_action, launch, Target};
+        use serde_json::json;
+        crate::install_rustls_crypto_provider();
+        let browser = tokio::task::spawn_blocking(launch).await.unwrap()?;
+        let (server, gateway) = crate::database::loopback_gateway(9222, browser.port).await?;
+        let mut peer =
+            super::Peer::connect_transport(&json!({"mode":"remote"}), Some(gateway)).await?;
+        let created = peer
+            .call("Target.createTarget", json!({"url":"about:blank"}), None)
+            .await?;
+        let tab = created["targetId"].as_str().unwrap();
+        peer.attach(tab).await?;
+        let target = || Target::Shared(&peer, tab);
+        let setup = r#"document.body.style.height='3000px';
+            const field = document.createElement('input');
+            field.style.cssText='position:fixed;left:0;top:0;width:200px;height:60px';
+            field.onkeydown = event => document.title = event.key;
+            document.body.append(field);"#;
+        peer.send("Runtime.evaluate", json!({"expression":setup}))
+            .await?;
+        let dom = browser_action(target(), "snapshot", json!({})).await?;
+        assert!(
+            dom["result"]["value"].as_str().unwrap().contains("INPUT"),
+            "{dom}"
+        );
+        browser_action(target(), "click", json!({"x":50,"y":30,"inputOnly":true})).await?;
+        browser_action(
+            target(),
+            "type",
+            json!({"text":"forwarded-input","inputOnly":true}),
+        )
+        .await?;
+        browser_action(target(), "key", json!({"key":"Enter","inputOnly":true})).await?;
+        browser_action(target(), "scroll", json!({"delta":360,"inputOnly":true})).await?;
+        let mut state = serde_json::Value::Null;
+        for _ in 0..20 {
+            let response = peer.send("Runtime.evaluate",json!({"expression":"[document.activeElement.tagName, document.querySelector('input').value,document.title,scrollY]","returnByValue":true})).await?;
+            state = response["result"]["value"].clone();
+            if state[3].as_f64().unwrap_or_default() > 0.0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(state[0], "INPUT", "{state}");
+        assert_eq!(state[1], "forwarded-input", "{state}");
+        assert_eq!(state[2], "Enter", "{state}");
+        assert!(state[3].as_f64().unwrap() > 0.0, "{state}");
+        let frame = browser_action(target(), "screenshot", json!({})).await?;
+        assert_eq!(frame["tabId"], tab);
+        assert!(!frame["image"].as_str().unwrap().is_empty());
+        drop(server);
+        assert!(peer.pages().await.is_err());
+        Ok(())
     }
 
     #[test]
