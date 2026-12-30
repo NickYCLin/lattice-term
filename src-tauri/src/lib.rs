@@ -3930,45 +3930,65 @@ async fn chat_browser_action(
     registry: State<'_, Arc<crate::agent_chat::AgentChatRegistry>>,
 ) -> Result<serde_json::Value, String> {
     crate::chat_tools::checked_id(&thread_id)?;
+    use crate::chat_tools::browser::history;
+    if action == "history" {
+        return Ok(history::list(&thread_id));
+    }
+    if action == "clear_history" {
+        history::clear(&thread_id);
+        return Ok(serde_json::json!([]));
+    }
+    let result = run_chat_browser_action(app, &thread_id, &action, args, registry).await;
+    history::record(&thread_id, &action, false, result.is_ok());
+    result
+}
+
+async fn run_chat_browser_action(
+    app: tauri::AppHandle,
+    thread_id: &str,
+    action: &str,
+    args: serde_json::Value,
+    registry: State<'_, Arc<crate::agent_chat::AgentChatRegistry>>,
+) -> Result<serde_json::Value, String> {
     if action == "ssh_profiles" {
         let profiles = list_connection_profiles(app.state())?.into_iter().filter(crate::jump::direct_ssh)
             .map(|profile| serde_json::json!({"id":profile.id,"name":profile.name,"group":profile.group})).collect();
         return Ok(serde_json::Value::Array(profiles));
     }
     if action == "cancel_discovery" {
-        crate::chat_tools::browser::routes::cancel_discovery(&thread_id).await;
+        crate::chat_tools::browser::routes::cancel_discovery(thread_id).await;
         return Ok(serde_json::Value::Null);
     }
     if matches!(
-        action.as_str(),
+        action,
         "discover" | "rediscover" | "attach" | "select" | "disconnect" | "revoke"
     ) {
         if action == "disconnect" {
-            registry.close(&thread_id)?;
-            crate::chat_tools::browser::routes::disconnect(&thread_id).await;
-            return Ok(crate::chat_tools::browser::routes::status(&thread_id).await);
+            registry.close(thread_id)?;
+            crate::chat_tools::browser::routes::disconnect(thread_id).await;
+            return Ok(crate::chat_tools::browser::routes::status(thread_id).await);
         }
         if action == "revoke" {
-            registry.close(&thread_id)?;
+            registry.close(thread_id)?;
         }
         let result =
-            crate::chat_tools::browser::routes::configure(Some(&app), &thread_id, &action, &args)
+            crate::chat_tools::browser::routes::configure(Some(&app), thread_id, action, &args)
                 .await?;
         if action == "attach" {
-            registry.close(&thread_id)?;
+            registry.close(thread_id)?;
         }
         return Ok(result);
     }
     if action == "close" {
         // The next turn resumes native history with the new CDP endpoint.
-        registry.close(&thread_id)?;
-        crate::chat_tools::browser::close(&thread_id).await;
+        registry.close(thread_id)?;
+        crate::chat_tools::browser::close(thread_id).await;
         return Ok(serde_json::json!({}));
     }
     if action == "preview" {
-        return crate::chat_tools::browser::preview(&thread_id).await;
+        return crate::chat_tools::browser::preview(thread_id).await;
     }
-    crate::chat_tools::browser::action(&thread_id, &action, args).await
+    crate::chat_tools::browser::action(thread_id, action, args).await
 }
 fn minimize_for_computer(app: &AppHandle) -> Result<(), String> {
     #[cfg(desktop)]

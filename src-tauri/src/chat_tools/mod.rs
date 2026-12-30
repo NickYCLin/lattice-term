@@ -135,6 +135,7 @@ pub async fn close(id: &str) {
     let _ = computer::enable(id, false).await;
     let _ = images::configure(id, None).await;
     browser::close(id).await;
+    browser::history::clear(id);
 }
 pub async fn close_all() {
     computer::shutdown().await;
@@ -332,14 +333,16 @@ async fn dispatch(
         if !browser_enabled {
             return Err("這個對話未啟用瀏覽器工具。".into());
         }
-        match action {
-            "targets" => browser::routes::status(id).await,
-            "select" => browser::routes::select(id, &args).await?,
+        let result = match action {
+            "targets" => Ok(browser::routes::status(id).await),
+            "select" => browser::routes::select(id, &args).await,
             "navigate" | "screenshot" | "snapshot" | "click" | "type" | "key" | "scroll" => {
-                browser::action(id, action, args).await?
+                browser::action(id, action, args).await
             }
             _ => return Err("Unknown browser tool".into()),
-        }
+        };
+        browser::history::record(id, action, true, result.is_ok());
+        result?
     } else if let Some(action) = name.strip_prefix("computer_") {
         computer::action(
             id,

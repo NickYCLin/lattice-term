@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { BrowserHistory } from "./BrowserHistory";
 import { useI18n } from "../../i18n/context";
 
 export type Mode = "embedded" | "local" | "remote" | "sandbox";
@@ -86,6 +87,7 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
           else if (mode !== "embedded") edit(mode);
         }}>{t(`chat.targets.${mode}`)}</button>)}
       {targets.available.length > 1 && <button type="button" disabled={working} className="button button--ghost button--sm" onClick={() => change("disconnect", "embedded")}>{t("chat.targets.disconnect")}</button>}
+      <BrowserHistory key={threadId} threadId={threadId} />
     </div>
     {targets.pages?.map(page => {
       const selected = targets.active === page.mode && targets.tabId === page.tabId;

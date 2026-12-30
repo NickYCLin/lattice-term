@@ -85,6 +85,8 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   vi.mocked(invoke).mockImplementation(async (name, args) => {
     if (name === "chat_tools_status") return { isolated: true, computer: true };
     if (args && "action" in args) {
+      if (args.action === "history") return [{ time: 1000, action: "type", assistant: true, ok: false }];
+      if (args.action === "clear_history") return [];
       if (args.action === "ssh_profiles") return [{ id: "fixture", name: "Demo", group: "Lab" }];
       if (args.action === "discover") return [page];
       if (args.action === "screenshot") return { image: "sandbox", fingerprint: "receipt", width: 800, height: 600 };
@@ -104,6 +106,12 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   try {
     await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
     expect(button("沙盒 Edge")).toBeDefined();
+    await click("操作歷程");
+    expect(host.textContent).toContain("原生 MCP · 輸入文字 · 失敗");
+    await click("清除歷程");
+    expect(host.textContent).toContain("尚無操作紀錄");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "clear_history", args: {} });
+    await click("操作歷程");
     await click("遠端");
     await click("SSH · Lab / Demo");
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "discover", args: { mode: "remote", profileId: "fixture" } });

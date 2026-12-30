@@ -1,4 +1,5 @@
 //! One isolated Chromium profile per conversation, shared by the viewer and MCP.
+pub mod history;
 mod peer;
 pub mod routes;
 use futures_util::{SinkExt, StreamExt};
@@ -299,6 +300,7 @@ pub async fn close(id: &str) {
     registry().lock().await.remove(id);
 }
 pub async fn close_all() {
+    history::clear_all();
     routes::clear().await;
     for (_, endpoint) in cdp_endpoints().lock().await.drain() {
         endpoint.task.abort();
