@@ -21,6 +21,14 @@ fn sessions() -> &'static Mutex<HashMap<String, Session>> {
 async fn session(id: &str) -> Option<Session> {
     sessions().lock().await.get(id).cloned()
 }
+fn reclaim_empty(entries: &mut HashMap<String, Session>) {
+    entries.retain(|_, session| {
+        Arc::strong_count(session) > 1
+            || !session.try_lock().is_ok_and(|routes| {
+                routes.pending.is_none() && routes.grants.is_empty() && !routes.sandbox
+            })
+    });
+}
 pub async fn disconnect(id: &str) {
     let removed = sessions().lock().await.remove(id);
     if let Some(session) = removed {
@@ -106,6 +114,7 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
     };
     let session = {
         let mut sessions = sessions().lock().await;
+        reclaim_empty(&mut sessions);
         if sessions.len() >= 32 && !sessions.contains_key(id) {
             return Err("請先中斷不再使用的瀏覽器連線。".into());
         }
@@ -230,6 +239,21 @@ pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reclaim_only_idle_empty_sessions() {
+        let mut entries: HashMap<String, Session> = (0..32)
+            .map(|index| (index.to_string(), Session::default()))
+            .collect();
+        let configuring = entries["0"].clone();
+        entries["1"].try_lock().unwrap().sandbox = true;
+        reclaim_empty(&mut entries);
+        assert_eq!(entries.len(), 2);
+        drop(configuring);
+        reclaim_empty(&mut entries);
+        assert_eq!(entries.len(), 1);
+        assert!(entries.contains_key("1"));
+    }
 
     #[tokio::test]
     async fn unshared_targets_are_inaccessible() {
