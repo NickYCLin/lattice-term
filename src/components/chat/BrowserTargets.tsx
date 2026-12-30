@@ -10,11 +10,12 @@ interface Props {
   targets: Targets;
   windows: boolean;
   disabled: boolean;
+  working: boolean;
   act: (work: () => Promise<void>) => Promise<void>;
   onChange: (targets: Targets) => void;
 }
 
-export function BrowserTargets({ threadId, targets, windows, disabled, act, onChange }: Props) {
+export function BrowserTargets({ threadId, targets, windows, disabled, working, act, onChange }: Props) {
   const { t } = useI18n();
   const [editing, setEditing] = useState<"local" | "remote" | null>(null);
   const [port, setPort] = useState("");
@@ -53,7 +54,7 @@ export function BrowserTargets({ threadId, targets, windows, disabled, act, onCh
           else if (mode === "sandbox") change("attach", mode);
           else if (mode !== "embedded") reset(mode);
         }}>{t(`chat.targets.${mode}`)}</button>)}
-      {targets.available.length > 1 && <button type="button" disabled={disabled} className="button button--ghost button--sm" onClick={() => change("disconnect", "embedded")}>{t("chat.targets.disconnect")}</button>}
+      {targets.available.length > 1 && <button type="button" disabled={working} className="button button--ghost button--sm" onClick={() => change("disconnect", "embedded")}>{t("chat.targets.disconnect")}</button>}
     </div>
     {editing && <>
       <p className="chat-settings__hint">{t(editing === "remote" ? "chat.targets.tunnel" : "chat.targets.localHint")} {t("chat.targets.scope")}</p>

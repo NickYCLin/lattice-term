@@ -105,7 +105,11 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "attach", args: { mode: "local", tabId: page.id, url: page.url } });
     expect(props(button("本機"))["aria-pressed"]).toBe(true);
     expect(button("＋")).toBeUndefined();
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
+    expect(props(button("中斷所有分享")).disabled).toBe(false);
+    expect(props(button("遠端")).disabled).toBe(true);
     await click("中斷所有分享");
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
     expect(props(button("內建"))["aria-pressed"]).toBe(true);
     expect(button("＋")).toBeDefined();
     await click("沙盒 Edge");
