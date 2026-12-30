@@ -21,6 +21,7 @@ function browserPoint(image: HTMLImageElement, frame: Frame, clientX: number, cl
 export function ChatTools({ threadId, directory, busy, assistantTools, browserEnabled, onBrowserEnabled, onClose }: { threadId: string; directory: string; busy: boolean; assistantTools: boolean; browserEnabled: boolean; onBrowserEnabled?: (enabled: boolean) => void; onClose: () => void }) {
   const { t } = useI18n(); const { proxies } = useCliProxySettings();
   const [tab, setTab] = useState<"browser" | "computer" | "images">("browser");
+  const [openLocalPicker, setOpenLocalPicker] = useState(false);
   const [frames, setFrames] = useState<Partial<Record<"browser" | "computer", Frame>>>({});
   const [targets, setTargets] = useState<Targets>({ active: "embedded", available: ["embedded"] });
   const sandbox = targets.active === "sandbox";
@@ -129,11 +130,11 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     }
   }
   return <section className="chat-tools" aria-label={t("chat.tools.title")}>
-    <header><div role="tablist">{(["browser", "computer", "images"] as const).map(id => <button type="button" key={id} role="tab" aria-selected={tab === id} className="button button--ghost button--sm" onClick={() => { setTab(id); setError(""); }}>{t(`chat.tools.${id}`)}</button>)}</div><button type="button" className="button button--ghost button--sm" onClick={onClose}>{t("chat.tools.close")}</button></header>
+    <header><div role="tablist">{(["browser", "computer", "images"] as const).map(id => <button type="button" key={id} role="tab" aria-selected={tab === id} className="button button--ghost button--sm" onClick={() => { setOpenLocalPicker(false); setTab(id); setError(""); }}>{t(`chat.tools.${id}`)}</button>)}</div><button type="button" className="button button--ghost button--sm" onClick={onClose}>{t("chat.tools.close")}</button></header>
     {!assistantTools && <p className="chat-settings__hint">{t("chat.tools.nativeOnly")}</p>}
     {tab === "browser" && assistantTools && onBrowserEnabled && <label className="chat-tools__permission"><input type="checkbox" checked={browserEnabled} disabled={busy || working} onChange={event => onBrowserEnabled(event.target.checked)} />{t("chat.tools.browserGrant")}</label>}
     {tab === "browser" && <ExternalBrowserAccess key={threadId} threadId={threadId} />}
-    {tab === "browser" && <BrowserTargets disconnected={frames.browser?.disconnected === true} threadId={threadId} targets={targets} windows={isolated === true && computer} working={working} disabled={busy || working} act={act} onChange={changeTargets} />}
+    {tab === "browser" && <BrowserTargets initialLocalPicker={openLocalPicker} disconnected={frames.browser?.disconnected === true} threadId={threadId} targets={targets} windows={isolated === true && computer} working={working} disabled={busy || working} act={act} onChange={changeTargets} />}
     {error && <p role="alert" className="field__error">{error}</p>}{notice && <p role="status">{notice}</p>}
     {tab === "browser" && targets.active === "embedded" && <div className="chat-tools__toolbar" role="group" aria-label={t("chat.tools.browserTabs")}>
       {browserTabs.map(page => <button key={page.id} type="button" className="button button--ghost button--sm" title={page.url} aria-pressed={page.id === frame?.tabId} disabled={busy || working} onClick={() => void act(() => command("browser", "activate_tab", { tabId: page.id }))}>{(page.title || (page.url !== "about:blank" && page.url) || t("chat.tools.newTab")).slice(0, 48)}</button>)}
@@ -150,6 +151,8 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     </form>}
     {tab === "computer" && isolated === false && <label className="chat-tools__permission"><input type="checkbox" checked={computer} disabled={working || !assistantTools} onChange={event => { const enabled = event.target.checked; void act(async () => { await invoke("chat_computer_enable", { threadId, enabled, startNow: busy }); setComputer(enabled); if (!enabled) setFrames(current => ({ ...current, computer: undefined })); }); }} />{t("chat.tools.computerGrant")}</label>}
     {tab === "computer" && isolated !== null && <p className="chat-settings__hint">{t(isolated ? "chat.tools.sandboxHint" : "chat.tools.computerHint")}</p>}
+    {tab === "computer" && isolated && <button type="button" className="button button--secondary button--sm" disabled={busy || working}
+      onClick={() => { setOpenLocalPicker(true); setTab("browser"); setError(""); }}>{t("chat.tools.shareLocal")}</button>}
     {tab === "browser" && <>
       <div className="chat-tools__toolbar">
         <p className="chat-settings__hint">{frame?.notice || t(sandbox ? "chat.targets.sandboxHint" : targets.active === "embedded" ? "chat.tools.browserHint" : "chat.targets.scope")}</p>

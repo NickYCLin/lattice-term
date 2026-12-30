@@ -306,7 +306,7 @@ async fn dispatch(
                 json!(["embedded", "local", "remote"]),
             )
         } else {
-            ("List the current browser and modes shared with this conversation. Sandbox uses browser tools on a dedicated Edge tab.", json!(["embedded", "local", "remote", "sandbox"]))
+            ("Check this first for an existing Chrome, Edge or WebRDP tab. Only shared tabs are listed. Use browser_select for the requested tab, then browser_screenshot and browser input, not computer tools.", json!(["embedded", "local", "remote", "sandbox"]))
         };
         {
             for (name, description, properties, required) in [
@@ -373,7 +373,7 @@ async fn dispatch(
             tools.push(tool(name,description,json!({"mode":{"type":"string","enum":modes},"tabId":{"type":"string"},"index":{"type":"integer","minimum":0,"maximum":199}}), &["mode","tabId","index"]));
         }
         // Advertise stable tool names; permissions are checked again per call.
-        tools.push(tool("computer_screenshot", if cfg!(windows) { "Capture the isolated Windows Sandbox desktop. Apps and files on the host desktop are separate." } else { "Capture the primary desktop only after the user enabled computer control in this conversation." }, json!({}), &[]));
+        tools.push(tool("computer_screenshot", if cfg!(windows) { "Capture the isolated Windows Sandbox desktop. For existing Chrome, Edge or WebRDP tabs use browser_targets instead. A sandbox screenshot says nothing about host sign-in or connections." } else { "Capture the primary desktop only after the user enabled computer control in this conversation." }, json!({}), &[]));
         for (name, properties, required) in [
             (
                 "computer_click",
@@ -449,7 +449,7 @@ async fn dispatch(
     let value = if let Some(action) = name.strip_prefix("browser_") {
         let permission = browser_enabled.subscribe();
         if !*permission.borrow() {
-            return Err("這個對話未啟用瀏覽器工具。".into());
+            return Err("這個對話未啟用瀏覽器工具。請在「對話工具 → LatticeTerm Browser」允許助理操作瀏覽器。既有分頁需另行分享，不要改用沙盒。".into());
         }
         let mut result = match action {
             #[cfg(desktop)]
@@ -461,7 +461,16 @@ async fn dispatch(
                     result=browser::files::run(id,action,args,permission)=>result,
                 }
             }
-            "targets" => Ok(browser::routes::status(id).await),
+            "targets" => {
+                let mut status = browser::routes::status(id).await;
+                if !status["available"]
+                    .as_array()
+                    .is_some_and(|modes| modes.iter().any(|mode| mode == "local"))
+                {
+                    status["localHint"] = json!("尚未分享本機分頁。若要操作既有 Chrome、Edge 或 WebRDP，請使用者在此對話的 LatticeTerm Browser → 本機 → Chrome 或 Edge → 分享此分頁，然後重新查詢 browser_targets。不要從沙盒推斷登入狀態，也不需要另開 SSH。");
+                }
+                Ok(status)
+            }
             "select" => browser::routes::select(id, &args).await,
             "navigate" | "screenshot" | "snapshot" | "click" | "type" | "key" | "scroll" => {
                 browser::action(id, action, args).await
@@ -668,6 +677,20 @@ mod tests {
         update_browser(&sender, false);
         update_browser(&sender, true);
         assert!(permission.has_changed().unwrap());
+    }
+    #[tokio::test]
+    async fn local_browser_guidance_respects_permissions() {
+        let (enabled, _) = tokio::sync::watch::channel(false);
+        let request = json!({"method":"tools/call","params":{"name":"browser_targets"}});
+        let id = "local-guidance";
+        let error = dispatch(id, &enabled, request.clone()).await.unwrap_err();
+        assert!(error.contains("未啟用瀏覽器工具"));
+        update_browser(&enabled, true);
+        let result = dispatch(id, &enabled, request).await.unwrap();
+        let status: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(status["available"], json!(["embedded"]));
+        assert!(status["localHint"].as_str().unwrap().contains("分享此分頁"));
     }
     #[tokio::test]
     async fn external_browser_is_restricted_rotatable_and_independently_revocable() {

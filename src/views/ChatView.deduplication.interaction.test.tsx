@@ -12,6 +12,27 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(null)
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("opens local tab selection from the sandbox without granting access", async () => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const grant = vi.fn();
+  vi.mocked(invoke).mockImplementation(async name => name === "chat_tools_status" ? { isolated: true } : null);
+  const button = (title: string) => allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === title);
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled={false} onBrowserEnabled={grant} onClose={() => {}} /></I18nProvider>));
+    await act(async () => props(button("電腦控制")!).onClick());
+    await act(async () => props(button("選擇本機 Chrome 或 Edge 分頁")!).onClick());
+    expect(button("Chrome")).toBeDefined();
+    expect(button("Edge")).toBeDefined();
+    expect(grant).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: expect.stringMatching(/^(discover|attach)$/) }));
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
 it("can revoke the external browser while the assistant is working", async () => {
   const restore = installFakeStorage();
   const host = installHostDom();

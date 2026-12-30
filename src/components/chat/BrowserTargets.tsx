@@ -12,6 +12,7 @@ interface Props {
   threadId: string;
   targets: Targets;
   windows: boolean;
+  initialLocalPicker?: boolean;
   disabled: boolean;
   working: boolean;
   disconnected: boolean;
@@ -19,9 +20,9 @@ interface Props {
   onChange: (targets: Targets) => void;
 }
 
-export function BrowserTargets({ threadId, targets, windows, disabled, working, disconnected, act, onChange }: Props) {
+export function BrowserTargets({ threadId, targets, initialLocalPicker, windows, disabled, working, disconnected, act, onChange }: Props) {
   const { t } = useI18n();
-  const [editing, setEditing] = useState<"local" | "remote" | null>(null);
+  const [editing, setEditing] = useState<"local" | "remote" | null>(initialLocalPicker ? "local" : null);
   const [port, setPort] = useState("");
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [connecting, setConnecting] = useState(false);
