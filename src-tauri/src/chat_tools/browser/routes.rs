@@ -6,11 +6,24 @@ use std::{
 };
 use tokio::sync::Mutex;
 
+struct Grant {
+    mode: String,
+    tab: String,
+    label: String,
+    source: Value,
+    peer: Peer,
+}
+struct Pending {
+    source: Value,
+    peer: Arc<Peer>,
+    replace: Option<String>,
+}
 #[derive(Default)]
 struct Routes {
     active: String,
-    grants: HashMap<String, (Peer, String)>,
-    pending: Option<(String, Arc<Peer>)>,
+    tab: Option<String>,
+    grants: Vec<Grant>,
+    pending: Option<Pending>,
     sandbox: bool,
 }
 type Session = Arc<Mutex<Routes>>;
@@ -64,22 +77,35 @@ impl Routes {
     fn status(&self) -> Value {
         let mut available = vec!["embedded"];
         for mode in ["local", "remote"] {
-            if self.grants.contains_key(mode) {
+            if self.grants.iter().any(|grant| grant.mode == mode) {
                 available.push(mode);
             }
         }
         if self.sandbox {
             available.push("sandbox");
         }
-        json!({"active":self.active(),"available":available})
+        let pages: Vec<_> = self
+            .grants
+            .iter()
+            .map(|grant| json!({"mode":grant.mode,"tabId":grant.tab,"label":grant.label}))
+            .collect();
+        json!({"active":self.active(),"available":available,"tabId":self.tab,"pages":pages})
     }
-    fn select(&mut self, mode: &str) -> Result<Value, String> {
-        if !(mode == "embedded"
-            || (mode == "sandbox" && self.sandbox)
-            || self.grants.contains_key(mode))
-        {
-            return Err("尚未授權這個瀏覽器。".into());
-        }
+    fn select(&mut self, mode: &str, tab: Option<&str>) -> Result<Value, String> {
+        self.tab = match mode {
+            "embedded" => None,
+            "sandbox" if self.sandbox => None,
+            _ => {
+                let mut matches = self.grants.iter().filter(|grant| {
+                    grant.mode == mode && tab.is_none_or(|value| value == grant.tab)
+                });
+                let grant = matches.next().ok_or("尚未授權這個瀏覽器。")?;
+                if matches.next().is_some() {
+                    return Err("有多個分享分頁，請從 browser_targets 指定 tabId。".into());
+                }
+                Some(grant.tab.clone())
+            }
+        };
         self.active = mode.into();
         Ok(self.status())
     }
@@ -101,17 +127,45 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
     if action == "select" {
         return select(id, args).await;
     }
-    let pending = if action == "discover" && matches!(mode, "local" | "remote") {
-        cancel_discovery(id).await;
-        let peer = Peer::connect(args).await?;
-        let choices: Vec<_> = peer.pages().await?.into_iter().filter(shareable).collect();
-        if choices.is_empty() {
-            return Err("沒有可分享的網頁，請先開啟 HTTP 或 HTTPS 分頁。".into());
+    let tab = args["tabId"].as_str();
+    let source = if matches!(action, "revoke" | "rediscover") {
+        let session = session(id).await.ok_or("分享已失效。")?;
+        let mut routes = session.lock().await;
+        if action == "revoke" && mode == "sandbox" {
+            routes.sandbox = false;
+            if routes.active() == mode {
+                return routes.select("embedded", None);
+            }
+            return Ok(routes.status());
         }
-        Some((peer, choices))
+        let index = routes
+            .grants
+            .iter()
+            .position(|grant| grant.mode == mode && Some(grant.tab.as_str()) == tab)
+            .ok_or("分享已失效。")?;
+        if action == "revoke" {
+            routes.grants.remove(index);
+            if routes.active() == mode && routes.tab.as_deref() == tab {
+                return routes.select("embedded", None);
+            }
+            return Ok(routes.status());
+        }
+        routes.grants[index].source.clone()
     } else {
-        None
+        json!({"mode":mode,"product":args["product"],"port":args["port"]})
     };
+    let pending =
+        if matches!(action, "discover" | "rediscover") && matches!(mode, "local" | "remote") {
+            cancel_discovery(id).await;
+            let peer = Peer::connect(&source).await?;
+            let choices: Vec<_> = peer.pages().await?.into_iter().filter(shareable).collect();
+            if choices.is_empty() {
+                return Err("沒有可分享的網頁，請先開啟 HTTP 或 HTTPS 分頁。".into());
+            }
+            Some((peer, choices))
+        } else {
+            None
+        };
     let session = {
         let mut sessions = sessions().lock().await;
         reclaim_empty(&mut sessions);
@@ -123,7 +177,16 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
     if let Some((peer, choices)) = pending {
         let pending = Arc::new(peer);
         let expected = Arc::downgrade(&pending);
-        session.lock().await.pending = Some((mode.into(), pending));
+        let replace = if action == "rediscover" && args["replace"] == true {
+            tab.map(str::to_owned)
+        } else {
+            None
+        };
+        session.lock().await.pending = Some(Pending {
+            source,
+            peer: pending,
+            replace,
+        });
         let weak_session = Arc::downgrade(&session);
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(120)).await;
@@ -134,7 +197,7 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
             if routes
                 .pending
                 .as_ref()
-                .is_some_and(|(_, peer)| expected.ptr_eq(&Arc::downgrade(peer)))
+                .is_some_and(|entry| expected.ptr_eq(&Arc::downgrade(&entry.peer)))
             {
                 routes.pending = None;
             }
@@ -144,22 +207,63 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
     let mut routes = session.lock().await;
     match action {
         "attach" if matches!(mode, "local" | "remote") => {
-            let (_, pending) = routes
+            let Pending {
+                source,
+                peer: pending,
+                replace,
+            } = routes
                 .pending
                 .take()
-                .filter(|(source, _)| source == mode)
+                .filter(|entry| entry.source["mode"] == mode)
                 .ok_or("請先讀取分頁。")?;
             let mut peer = Arc::try_unwrap(pending).map_err(|_| "瀏覽器忙碌中。")?;
             let pages = peer.pages().await?;
             let tab = args["tabId"].as_str().ok_or("請選擇分頁。")?;
-            if !pages
+            let page = pages
                 .iter()
-                .any(|page| shareable(page) && page["id"] == tab && page["url"] == args["url"])
-            {
-                return Err("分頁已變更，請重新讀取。".into());
+                .find(|page| shareable(page) && page["id"] == tab && page["url"] == args["url"])
+                .ok_or("分頁已變更，請重新讀取。")?;
+            let existing = routes
+                .grants
+                .iter()
+                .position(|grant| grant.mode == mode && grant.tab == tab);
+            let replaced = if let Some(old) = replace.as_deref() {
+                Some(
+                    routes
+                        .grants
+                        .iter()
+                        .position(|grant| grant.mode == mode && grant.tab == old)
+                        .ok_or("原分享已解除，請重新選頁。")?,
+                )
+            } else {
+                None
+            };
+            if existing.is_none() && replaced.is_none() && routes.grants.len() >= 16 {
+                return Err("每個對話最多分享 16 個分頁，請先解除其他分享。".into());
             }
             peer.attach(tab).await?;
-            routes.grants.insert(mode.into(), (peer, tab.into()));
+            let label = page["title"]
+                .as_str()
+                .filter(|title| !title.is_empty())
+                .unwrap_or("about:blank")
+                .chars()
+                .take(80)
+                .collect();
+            let grant = Grant {
+                mode: mode.into(),
+                tab: tab.into(),
+                label,
+                source,
+                peer,
+            };
+            if let Some(index) = existing.or(replaced) {
+                routes.grants[index] = grant;
+                if let Some(old) = replaced.filter(|old| *old != index) {
+                    routes.grants.remove(old);
+                }
+            } else {
+                routes.grants.push(grant);
+            }
         }
         #[cfg(windows)]
         "attach" if mode == "sandbox" => {
@@ -168,14 +272,14 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
         }
         _ => return Err("不支援這個瀏覽器模式。".into()),
     }
-    routes.select(mode)
+    routes.select(mode, tab)
 }
 pub async fn select(id: &str, args: &Value) -> Result<Value, String> {
     let mode = args["mode"].as_str().ok_or("缺少瀏覽器模式。")?;
     if let Some(session) = session(id).await {
-        return session.lock().await.select(mode);
+        return session.lock().await.select(mode, args["tabId"].as_str());
     }
-    Routes::default().select(mode)
+    Routes::default().select(mode, args["tabId"].as_str())
 }
 pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<Value>, String> {
     let Some(session) = session(id).await else {
@@ -223,7 +327,11 @@ pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<V
             .await
             .map(Some);
     }
-    let (peer, tab) = routes.grants.get(mode).ok_or("瀏覽器授權已失效。")?;
+    let Grant { peer, tab, .. } = routes
+        .grants
+        .iter()
+        .find(|grant| grant.mode == mode && Some(&grant.tab) == routes.tab.as_ref())
+        .ok_or("瀏覽器授權已失效。")?;
     if args["tabId"]
         .as_str()
         .is_some_and(|expected| expected != tab)
@@ -299,6 +407,18 @@ mod tests {
             .await
             .is_err());
         assert!(run(id, "close_tab", &json!({})).await.is_err());
+        let second = json!({"mode":"local","tabId":other["tabId"],"url":other["url"]});
+        configure(id, "rediscover", &grant).await?;
+        let shared = configure(id, "attach", &second).await?;
+        assert_eq!(shared["pages"].as_array().unwrap().len(), 2);
+        assert!(select(id, &args).await.is_err());
+        assert_eq!(select(id, &grant).await?["tabId"], first["id"]);
+        assert!(run(id, "snapshot", &second).await.is_err());
+        assert_eq!(
+            configure(id, "revoke", &second).await?["tabId"],
+            first["id"]
+        );
+        assert!(select(id, &second).await.is_err());
         let mut remote = grant.clone();
         remote["mode"] = json!("remote");
         remote["tabId"] = other["tabId"].clone();
@@ -309,6 +429,17 @@ mod tests {
         select(id, &args).await?;
         browser_action(Target::Embedded(browser.port), "close_tab", grant.clone()).await?;
         assert!(run(id, "snapshot", &json!({})).await.is_err());
+        assert_eq!(super::super::preview(id).await?["disconnected"], true);
+        let mut reconnect = grant.clone();
+        reconnect["replace"] = json!(true);
+        configure(id, "rediscover", &reconnect).await?;
+        let restored = configure(id, "attach", &second).await?;
+        assert_eq!(restored["pages"].as_array().unwrap().len(), 2);
+        assert!(select(id, &grant).await.is_err());
+        assert_eq!(super::super::preview(id).await?["tabId"], other["tabId"]);
+        let remaining = configure(id, "revoke", &second).await?;
+        assert_eq!(remaining["active"], "embedded");
+        assert_eq!(remaining["available"], json!(["embedded", "remote"]));
         disconnect(id).await;
         assert!(select(id, &remote).await.is_err());
         assert_eq!(super::super::targets(browser.port).await?.len(), 1);

@@ -243,7 +243,7 @@ async fn dispatch(
                     "browser_targets", "List the current browser and modes shared with this conversation. Sandbox uses computer_screenshot and computer_* for input.", json!({}), vec![],
                 ),
                 (
-                    "browser_select", "Switch to a user-authorized mode. Read the new screen before input. Never change mode unless requested.",json!({"mode":{"type":"string","enum":["embedded","local","remote","sandbox"]}}),vec!["mode"],
+                    "browser_select", "Switch to a user-authorized mode. Use tabId from browser_targets for shared tabs; required when multiple tabs match. Read the new screen before input. Never change mode unless requested.",json!({"mode":{"type":"string","enum":["embedded","local","remote","sandbox"]},"tabId":{"type":"string"}}),vec!["mode"],
                 ),
                 (
                     "browser_navigate",

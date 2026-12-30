@@ -3935,12 +3935,15 @@ async fn chat_browser_action(
     }
     if matches!(
         action.as_str(),
-        "discover" | "attach" | "select" | "disconnect"
+        "discover" | "rediscover" | "attach" | "select" | "disconnect" | "revoke"
     ) {
         if action == "disconnect" {
             registry.close(&thread_id)?;
             crate::chat_tools::browser::routes::disconnect(&thread_id).await;
             return Ok(crate::chat_tools::browser::routes::status(&thread_id).await);
+        }
+        if action == "revoke" {
+            registry.close(&thread_id)?;
         }
         let result =
             crate::chat_tools::browser::routes::configure(&thread_id, &action, &args).await?;

@@ -356,13 +356,19 @@ pub async fn preview(id: &str) -> Result<Value, String> {
         return Ok(json!({"image":null,"tabs":[],"route":status}));
     }
     if status["active"] != "embedded" {
-        return match routes::run(id, "screenshot", &json!({"mode":status["active"]})).await {
+        return match routes::run(
+            id,
+            "screenshot",
+            &json!({"mode":status["active"],"tabId":status["tabId"]}),
+        )
+        .await
+        {
             Ok(Some(mut frame)) => {
                 frame["route"] = status;
                 Ok(frame)
             }
             _ => Ok(
-                json!({"image":null,"tabs":[],"route":status,"notice":"分享的分頁無法連線，請重新選擇。"}),
+                json!({"image":null,"tabs":[],"route":status,"disconnected":true,"notice":"分享的分頁無法連線，請重新選擇。"}),
             ),
         };
     }
