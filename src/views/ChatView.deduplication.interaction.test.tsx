@@ -85,6 +85,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   vi.mocked(invoke).mockImplementation(async (name, args) => {
     if (name === "chat_tools_status") return { isolated: true, computer: true };
     if (args && "action" in args) {
+      if (args.action === "ssh_profiles") return [{ id: "fixture", name: "Demo", group: "Lab" }];
       if (args.action === "discover") return [page];
       if (args.action === "screenshot") return { image: "sandbox", fingerprint: "receipt", width: 800, height: 600 };
       if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
@@ -103,7 +104,10 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   try {
     await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
     expect(button("沙盒 Edge")).toBeDefined();
-    expect(button("遠端")).toBeDefined();
+    await click("遠端");
+    await click("SSH · Lab / Demo");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "discover", args: { mode: "remote", profileId: "fixture" } });
+    expect(props(button("內建"))["aria-pressed"]).toBe(true);
     await click("本機");
     await click("Chrome");
     expect(props(button("內建"))["aria-pressed"]).toBe(true);

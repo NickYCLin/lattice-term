@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context";
 export type Mode = "embedded" | "local" | "remote" | "sandbox";
 interface SharedPage { mode: "local" | "remote"; tabId: string; label: string }
 export interface Targets { active: Mode; available: Mode[]; tabId?: string | null; pages?: SharedPage[] }
+interface SshHost { id: string; name: string; group: string }
 interface Choice { id: string; title: string; url: string }
 interface Props {
   threadId: string;
@@ -21,16 +22,35 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
   const { t } = useI18n();
   const [editing, setEditing] = useState<"local" | "remote" | null>(null);
   const [port, setPort] = useState("");
+  const [hosts, setHosts] = useState<SshHost[]>([]);
+  const [connecting, setConnecting] = useState(false);
   const [choices, setChoices] = useState<Choice[]>([]);
   const call = <Result,>(action: string, args: Record<string, unknown>) =>
     invoke<Result>("chat_browser_action", { threadId, action, args });
   useEffect(() => () => {
     void invoke("chat_browser_action", { threadId, action: "cancel_discovery", args: {} }).catch(() => {});
   }, [threadId]);
-  function discover(product?: string) {
+  useEffect(() => {
+    if (!choices.length) return;
+    const expiry = setTimeout(() => setChoices([]), 120_000);
+    return () => clearTimeout(expiry);
+  }, [choices]);
+  function edit(mode: "local" | "remote") {
+    reset(mode);
+    if (mode === "remote") {
+      setHosts([]);
+      void act(async () => setHosts(await call<SshHost[]>("ssh_profiles", {})));
+    }
+  }
+  function discover(source: { product: string } | { profileId: string } | { port: number }) {
     void act(async () => {
       setChoices([]);
-      setChoices(await call<Choice[]>("discover", { mode: editing, ...(product ? { product } : { port: Number(port) }) }));
+      setConnecting(true);
+      try {
+        setChoices(await call<Choice[]>("discover", { mode: editing, ...source }));
+      } finally {
+        setConnecting(false);
+      }
     });
   }
   function reset(mode: typeof editing) {
@@ -60,10 +80,10 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
       {modes.map(mode => <button key={mode} type="button" className="button button--ghost button--sm"
         aria-pressed={targets.active === mode} disabled={disabled}
         onClick={() => {
-          if ((mode === "local" || mode === "remote") && targets.pages?.some(page => page.mode === mode)) reset(mode);
+          if ((mode === "local" || mode === "remote") && targets.pages?.some(page => page.mode === mode)) edit(mode);
           else if (targets.available.includes(mode)) change("select", mode);
           else if (mode === "sandbox") change("attach", mode);
-          else if (mode !== "embedded") reset(mode);
+          else if (mode !== "embedded") edit(mode);
         }}>{t(`chat.targets.${mode}`)}</button>)}
       {targets.available.length > 1 && <button type="button" disabled={working} className="button button--ghost button--sm" onClick={() => change("disconnect", "embedded")}>{t("chat.targets.disconnect")}</button>}
     </div>
@@ -83,16 +103,21 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
       onClick={() => change("revoke", "sandbox")}>{t("chat.targets.revoke")} · {t("chat.targets.sandbox")}</button>}
     {editing && <>
       <p className="chat-settings__hint">{t(editing === "remote" ? "chat.targets.tunnel" : "chat.targets.localHint")} {t("chat.targets.scope")}</p>
-      <form className="chat-tools__toolbar" onSubmit={event => { event.preventDefault(); discover(); }}>
+      {editing === "remote" && hosts.length > 0 && <div className="chat-tools__toolbar">
+        {hosts.map(host => <button key={host.id} type="button" disabled={disabled} className="button button--secondary button--sm"
+          onClick={() => discover({ profileId: host.id })}>SSH · {[host.group, host.name].filter(Boolean).join(" / ")}</button>)}
+      </div>}
+      <form className="chat-tools__toolbar" onSubmit={event => { event.preventDefault(); discover({ port: Number(port) }); }}>
         {editing === "local" && <>
-          <button type="button" className="button button--ghost button--sm" disabled={disabled} onClick={() => discover("chrome")}>Chrome</button>
-          <button type="button" className="button button--ghost button--sm" disabled={disabled} onClick={() => discover("edge")}>Edge</button>
+          <button type="button" className="button button--ghost button--sm" disabled={disabled} onClick={() => discover({ product: "chrome" })}>Chrome</button>
+          <button type="button" className="button button--ghost button--sm" disabled={disabled} onClick={() => discover({ product: "edge" })}>Edge</button>
         </>}
         <input className="input" type="number" min={1024} max={65535} required disabled={disabled} value={port}
           aria-label={t("chat.targets.port")} placeholder={t("chat.targets.port")} onChange={event => { if (choices.length) reset(editing); setPort(event.target.value); }} />
         <button className="button button--secondary button--sm" disabled={disabled}>{t("chat.targets.read")}</button>
         <button type="button" className="button button--ghost button--sm" disabled={disabled} onClick={() => reset(null)}>{t("chat.tools.close")}</button>
       </form>
+      {(connecting || choices.length > 0) && <p role="status" className="chat-settings__hint">{t(connecting ? "chat.targets.connecting" : "chat.targets.ready")}</p>}
       {choices.map(page => <button key={page.id} type="button" className="button button--ghost button--sm" disabled={disabled}
         title={page.url} onClick={() => change("attach", editing, page)}>{t("chat.targets.share")} · {new URL(page.url).host || page.url} · {(page.title || "").slice(0, 45)}</button>)}
     </>}
