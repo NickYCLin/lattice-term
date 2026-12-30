@@ -809,7 +809,24 @@ mod tests {
                 tokio::spawn(async move {
                     let mut buffer = [0; 4096];
                     let _ = stream.read(&mut buffer).await;
-                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<button>External fixture</button>").await;
+                    let headers =
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n";
+                    let body = br#"<output>External fixture</output>
+                        <canvas tabindex="0" style="position:fixed;inset:0"></canvas>
+                        <script>
+                        const canvas = document.querySelector('canvas');
+                        let dragged = false;
+                        canvas.onmousemove = event => {
+                            if (event.isTrusted && event.buttons === 1 && event.shiftKey && event.clientX > 50) dragged = true;
+                        };
+                        canvas.onkeydown = event => {
+                            if (dragged && event.isTrusted && event.ctrlKey && !event.shiftKey && event.code === 'ArrowRight') {
+                                document.querySelector('output').textContent = 'Input received';
+                            }
+                        };
+                        </script>"#;
+                    let _ = stream.write_all(headers).await;
+                    let _ = stream.write_all(body).await;
                 });
             }
         });
@@ -831,9 +848,12 @@ mod tests {
                 ("tools/list", json!({})),
                 ("tools/call", json!({"name":"browser_navigate","arguments":{"url":format!("http://{address}/")}})),
                 ("tools/call", json!({"name":"browser_snapshot"})),
+                ("tools/call", json!({"name":"browser_drag","arguments":{"x":10,"y":20,"toX":90,"toY":20,"shift":true}})),
+                ("tools/call", json!({"name":"browser_key","arguments":{"key":"ArrowRight","ctrl":true}})),
                 ("tools/call", json!({"name":"browser_snapshot"})),
+                ("tools/call", json!({"name":"browser_key","arguments":{"key":"Enter"}})),
             ].into_iter().enumerate() {
-                if index == 4 { revoke_external(id).await; }
+                if index == 7 { revoke_external(id).await; }
                 let request = json!({"jsonrpc":"2.0","id":index,"method":method,"params":params});
                 input.write_all(format!("{request}\n").as_bytes()).await.unwrap();
                 let line = output.next_line().await.unwrap().unwrap();
@@ -851,7 +871,10 @@ mod tests {
         assert!(replies[1]["result"]["tools"].is_array());
         assert_eq!(replies[2]["result"]["isError"], false);
         assert!(replies[3].to_string().contains("External fixture"));
-        assert_eq!(replies[4]["result"]["isError"], true);
+        assert_eq!(replies[4]["result"]["isError"], false);
+        assert_eq!(replies[5]["result"]["isError"], false);
+        assert!(replies[6].to_string().contains("Input received"));
+        assert_eq!(replies[7]["result"]["isError"], true);
     }
 
     #[tokio::test(start_paused = true)]
