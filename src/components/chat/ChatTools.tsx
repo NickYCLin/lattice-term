@@ -4,8 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCliProxySettings } from "../../app/useCliProxyApi";
 import { useI18n } from "../../i18n/context";
 import { ChatImageStrip } from "./ChatImagePreviews";
+import { BrowserTargets, type Targets } from "./BrowserTargets";
 interface BrowserTab { id: string; url: string; title: string }
-interface Frame { notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
+interface Frame { route?: Targets; notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
 const browserKeys = new Set(["Enter", "Tab", "Escape", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function browserPoint(image: HTMLImageElement, frame: Frame, clientX: number, clientY: number) {
@@ -20,6 +21,14 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const { t } = useI18n(); const { proxies } = useCliProxySettings();
   const [tab, setTab] = useState<"browser" | "computer" | "images">("browser");
   const [frames, setFrames] = useState<Partial<Record<"browser" | "computer", Frame>>>({});
+  const [targets, setTargets] = useState<Targets>({ active: "embedded", available: ["embedded"] });
+  const sandbox = targets.active === "sandbox";
+  function changeTargets(next: Targets) {
+    setTargets(next);
+    setFrames(current => ({ ...current, browser: undefined }));
+    setUrlDraft(null);
+    setText("");
+  }
   const [computer, setComputer] = useState(false); const [configured, setConfigured] = useState(false);
   const [isolated, setIsolated] = useState<boolean | null>(null);
   const [urlDraft, setUrlDraft] = useState<string | null>(null); const [text, setText] = useState("");
@@ -42,7 +51,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   }
   async function command(target: "browser" | "computer", action: string, args: Record<string, unknown> = {}) {
     const tabId = target === "browser" ? frameRef.current.browser?.tabId : undefined;
-    const frame = await invoke<Frame>(target === "browser" ? "chat_browser_action" : "chat_computer_action", { threadId, action, args: { tabId, ...args, ...(target === "computer" && action !== "capture" ? { fingerprint: frameRef.current.computer?.fingerprint } : {}) } });
+    const frame = await invoke<Frame>(target === "browser" ? "chat_browser_action" : "chat_computer_action", { threadId, action, args: { tabId, ...(target === "browser" ? { mode: targets.active, ...(sandbox ? { fingerprint: frameRef.current.browser?.fingerprint } : {}) } : {}), ...args, ...(target === "computer" && action !== "capture" ? { fingerprint: frameRef.current.computer?.fingerprint } : {}) } });
     if (!mounted.current || !frame) return;
     if (frame.notice) setNotice(frame.notice);
     if (target === "browser" || frame.image) setFrames(current => ({ ...current, [target]: frame }));
@@ -57,18 +66,24 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
         const revision = previewRevision.current;
         const frame = await invoke<Frame>("chat_browser_action", { threadId, action: "preview", args: {} }).catch(() => null);
         if (!active || !frame || revision !== previewRevision.current) return;
-        setFrames(current => ({ ...current, browser: frame }));
+        if (frame.route && frame.route.active !== targets.active) changeTargets(frame.route);
+        else if (frame.route) setTargets(frame.route);
+        if (frame.route?.active !== "sandbox") setFrames(current => ({ ...current, browser: frame }));
       } finally {
         if (active) timer = setTimeout(() => void refresh(), 1500);
       }
     }
     void refresh(); return () => { active = false; clearTimeout(timer); };
-  }, [tab, threadId]);
+  }, [tab, threadId, targets.active]);
   const frame = tab === "images" ? undefined : frames[tab];
   const browserTabs = frames.browser?.tabs ?? [];
   const url = urlDraft ?? (frames.browser?.url === "about:blank" ? "" : frames.browser?.url ?? "");
-  const unavailable = busy || working || (tab === "browser" ? !frame?.tabId : !computer);
+  const unavailable = busy || working || (tab === "browser" ? !(sandbox ? frame?.fingerprint : frame?.tabId) : !computer);
   function queueBrowserInput(action: string, args: Record<string, unknown>) {
+    if (sandbox) {
+      if (!unavailable) void act(() => command("browser", action, args));
+      return;
+    }
     if (lock.current || pendingInput.current >= 64 || !frame?.tabId) return;
     const tabId = frame.tabId;
     pendingInput.current++;
@@ -81,7 +96,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     }).finally(() => { pendingInput.current--; });
   }
   wheelHandler.current = event => {
-    if (event.ctrlKey || event.metaKey || busy || !frame?.tabId || !browserImage) return;
+    if (event.ctrlKey || event.metaKey || unavailable || !frame || !browserImage) return;
     const point = browserPoint(browserImage, frame, event.clientX, event.clientY);
     if (!point) return;
     event.preventDefault();
@@ -97,7 +112,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   }, [browserImage]);
 
   function clickBrowser(event: MouseEvent<HTMLImageElement>) {
-    if (busy || !frame?.tabId) return;
+    if (busy || !frame || unavailable) return;
     const point = browserPoint(event.currentTarget, frame, event.clientX, event.clientY);
     if (point) {
       event.currentTarget.focus();
@@ -107,7 +122,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
 
   function keyBrowser(event: KeyboardEvent<HTMLImageElement>) {
     if (event.key === "Tab" && event.shiftKey) return;
-    if (busy || !frame?.tabId || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (unavailable || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (browserKeys.has(event.key)) {
       event.preventDefault();
       queueBrowserInput("key", { key: event.key });
@@ -120,30 +135,31 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     <header><div role="tablist">{(["browser", "computer", "images"] as const).map(id => <button type="button" key={id} role="tab" aria-selected={tab === id} className="button button--ghost button--sm" onClick={() => { setTab(id); setError(""); }}>{t(`chat.tools.${id}`)}</button>)}</div><button type="button" className="button button--ghost button--sm" onClick={onClose}>{t("chat.tools.close")}</button></header>
     {!assistantTools && <p className="chat-settings__hint">{t("chat.tools.nativeOnly")}</p>}
     {tab === "browser" && assistantTools && onBrowserEnabled && <label className="chat-tools__permission"><input type="checkbox" checked={browserEnabled} disabled={busy || working} onChange={event => onBrowserEnabled(event.target.checked)} />{t("chat.tools.browserGrant")}</label>}
+    {tab === "browser" && <BrowserTargets threadId={threadId} targets={targets} windows={isolated === true && computer} disabled={busy || working} act={act} onChange={changeTargets} />}
     {error && <p role="alert" className="field__error">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {tab === "browser" && <div className="chat-tools__toolbar" role="group" aria-label={t("chat.tools.browserTabs")}>
+    {tab === "browser" && targets.active === "embedded" && <div className="chat-tools__toolbar" role="group" aria-label={t("chat.tools.browserTabs")}>
       {browserTabs.map(page => <button key={page.id} type="button" className="button button--ghost button--sm" title={page.url} aria-pressed={page.id === frame?.tabId} disabled={busy || working} onClick={() => void act(() => command("browser", "activate_tab", { tabId: page.id }))}>{(page.title || (page.url !== "about:blank" && page.url) || t("chat.tools.newTab")).slice(0, 48)}</button>)}
       <button type="button" className="button button--ghost button--sm" disabled={busy || working} onClick={() => void act(() => command("browser", browserTabs.length ? "new_tab" : "open"))}>＋ {t(browserTabs.length ? "chat.tools.newTab" : "chat.tools.openBrowser")}</button>
       {browserTabs.length > 1 && <button type="button" className="button button--ghost button--sm" disabled={unavailable} onClick={() => void act(() => command("browser", "close_tab"))}>{t("chat.tools.closeTab")}</button>}
     </div>}
     {tab === "browser" && <form className="chat-tools__toolbar" onSubmit={event => { event.preventDefault(); if (!busy) void act(() => command("browser", "navigate", { url })); }}>
-      <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.back")} onClick={() => void act(() => command("browser", "back"))}>←</button>
-      <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.forward")} onClick={() => void act(() => command("browser", "forward"))}>→</button>
+      {!sandbox && <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.back")} onClick={() => void act(() => command("browser", "back"))}>←</button>}
+      {!sandbox && <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.forward")} onClick={() => void act(() => command("browser", "forward"))}>→</button>}
       <input className="input" type="url" value={url} onChange={event => setUrlDraft(event.target.value)} disabled={busy} aria-label={t("chat.tools.url")} placeholder="https://example.com" required />
       <button className="button button--secondary button--sm" disabled={working || busy}>{t("chat.tools.go")}</button>
-      <button type="button" className="button button--ghost button--sm" disabled={unavailable} onClick={() => void act(() => command("browser", "reload"))}>{t("chat.tools.reload")}</button>
-      {browserTabs.length > 0 && <button type="button" className="button button--ghost button--sm" disabled={working || busy} onClick={() => void act(async () => { await invoke("chat_browser_action", { threadId, action: "close", args: {} }); setFrames(current => ({ ...current, browser: undefined })); setUrlDraft(null); })}>{t("chat.tools.stopBrowser")}</button>}
+      <button type="button" className="button button--ghost button--sm" disabled={busy || working || (!sandbox && unavailable)} onClick={() => void act(() => command("browser", sandbox ? "screenshot" : "reload"))}>{t(sandbox ? "chat.targets.capture" : "chat.tools.reload")}</button>
+      {targets.active === "embedded" && browserTabs.length > 0 && <button type="button" className="button button--ghost button--sm" disabled={working || busy} onClick={() => void act(async () => { await invoke("chat_browser_action", { threadId, action: "close", args: {} }); changeTargets({ active: "embedded", available: ["embedded"] }); })}>{t("chat.tools.stopBrowser")}</button>}
     </form>}
     {tab === "computer" && isolated === false && <label className="chat-tools__permission"><input type="checkbox" checked={computer} disabled={working || !assistantTools} onChange={event => { const enabled = event.target.checked; void act(async () => { await invoke("chat_computer_enable", { threadId, enabled, startNow: busy }); setComputer(enabled); if (!enabled) setFrames(current => ({ ...current, computer: undefined })); }); }} />{t("chat.tools.computerGrant")}</label>}
     {tab === "computer" && isolated !== null && <p className="chat-settings__hint">{t(isolated ? "chat.tools.sandboxHint" : "chat.tools.computerHint")}</p>}
     {tab === "browser" && <>
       <div className="chat-tools__toolbar">
-        <p className="chat-settings__hint">{t("chat.tools.browserHint")}</p>
+        <p className="chat-settings__hint">{frame?.notice || t(sandbox ? "chat.targets.sandboxHint" : targets.active === "embedded" ? "chat.tools.browserHint" : "chat.targets.scope")}</p>
         {frame?.image && <button type="button" className="button button--ghost button--sm" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{t("chat.tools.expandBrowser")}</button>}
       </div>
       <div className={`chat-tools__screen${expanded ? " chat-tools__screen--expanded" : ""}`}>{frame?.image ? <img ref={setBrowserImage} src={`data:image/jpeg;base64,${frame.image}`} alt={frame.title || t("chat.tools.browser")} tabIndex={0} style={{ width: `min(100%, calc(var(--browser-preview-height) * ${frame.width / frame.height}))` }}
         draggable={false} onClick={clickBrowser} onKeyDown={keyBrowser} onPaste={event => {
-          if (busy || !frame?.tabId) return;
+          if (unavailable) return;
           const pasted = event.clipboardData.getData("text/plain");
           if (pasted) { event.preventDefault(); queueBrowserInput("type", { text: pasted }); }
         }} /> : <p>{t("chat.tools.noFrame")}</p>}</div>

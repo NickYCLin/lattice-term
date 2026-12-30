@@ -41,7 +41,7 @@ it("keeps browser controls usable during polling and ignores stale preview frame
     expect(previewCount).toBe(2);
     expect(props(tabButton("First page")).disabled).toBe(false);
     await act(async () => props(tabButton("First page")).onClick());
-    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "activate_tab", args: { tabId: "A" } });
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "activate_tab", args: { mode: "embedded", tabId: "A" } });
     expect(props(tabButton("First page"))["aria-pressed"]).toBe(true);
     await act(async () => finishPreview({ ...tabs[1], tabId: "B", tabs, image: "stale", width: 1280, height: 800 }));
     expect(props(tabButton("First page"))["aria-pressed"]).toBe(true);
@@ -60,10 +60,10 @@ it("keeps browser controls usable during polling and ignores stale preview frame
       return [["action" in args ? args.action : undefined, args.args]];
     });
     expect(inputs).toEqual([
-      ["type", { tabId: "A", inputOnly: true, text: "A" }],
-      ["type", { tabId: "A", inputOnly: true, text: "b" }],
-      ["key", { tabId: "A", inputOnly: true, key: "Delete" }],
-      ["type", { tabId: "A", inputOnly: true, text: "測試" }],
+      ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "A" }],
+      ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "b" }],
+      ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "Delete" }],
+      ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "測試" }],
     ]);
     await act(async () => render(true));
     await act(async () => pressed("x"));
@@ -71,6 +71,50 @@ it("keeps browser controls usable during polling and ignores stale preview frame
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
+    restore();
+    vi.mocked(invoke).mockReset().mockResolvedValue(null);
+  }
+});
+
+it("shares only a selected browser tab and restores embedded controls on disconnect", async () => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const page = { id: "A", url: "https://example.org/", title: "Example" };
+  vi.mocked(invoke).mockImplementation(async (name, args) => {
+    if (name === "chat_tools_status") return { isolated: true, computer: true };
+    if (args && "action" in args) {
+      if (args.action === "discover") return [page];
+      if (args.action === "screenshot") return { image: "sandbox", fingerprint: "receipt", width: 800, height: 600 };
+      if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
+      if (args.action === "attach") return { active: "local", available: ["embedded", "local"] };
+      if (args.action === "disconnect") return { active: "embedded", available: ["embedded"] };
+    }
+    return { image: null, tabs: [] };
+  });
+  const button = (label: string) => allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent.startsWith(label))!;
+  const click = (label: string) => act(async () => props(button(label)).onClick());
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
+    expect(button("沙盒 Edge")).toBeDefined();
+    expect(button("遠端")).toBeDefined();
+    await click("本機");
+    await click("Chrome");
+    expect(props(button("內建"))["aria-pressed"]).toBe(true);
+    await click("分享此分頁");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "attach", args: { mode: "local", tabId: page.id, url: page.url } });
+    expect(props(button("本機"))["aria-pressed"]).toBe(true);
+    expect(button("＋")).toBeUndefined();
+    await click("中斷所有分享");
+    expect(props(button("內建"))["aria-pressed"]).toBe(true);
+    expect(button("＋")).toBeDefined();
+    await click("沙盒 Edge");
+    await click("擷取沙盒畫面");
+    const screen = allNodes(host).find(node => node.tagName === "IMG")!;
+    await act(async () => props(screen).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault: vi.fn() }));
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "key", args: { mode: "sandbox", key: "Enter", fingerprint: "receipt", tabId: undefined } });
+  } finally {
+    await act(async () => root.unmount());
     restore();
     vi.mocked(invoke).mockReset().mockResolvedValue(null);
   }
