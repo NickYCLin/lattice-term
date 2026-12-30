@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n/context";
 import { ChatImageStrip } from "./ChatImagePreviews";
 import { BrowserTargets, type Targets } from "./BrowserTargets";
 interface BrowserTab { id: string; url: string; title: string }
-interface Frame { route?: Targets; notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
+interface Frame { disconnected?: boolean; route?: Targets; notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
 const browserKeys = new Set(["Enter", "Tab", "Escape", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function browserPoint(image: HTMLImageElement, frame: Frame, clientX: number, clientY: number) {
@@ -66,7 +66,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
         const revision = previewRevision.current;
         const frame = await invoke<Frame>("chat_browser_action", { threadId, action: "preview", args: {} }).catch(() => null);
         if (!active || !frame || revision !== previewRevision.current) return;
-        if (frame.route && frame.route.active !== targets.active) changeTargets(frame.route);
+        if (frame.route && (frame.route.active !== targets.active || frame.route.tabId !== targets.tabId)) changeTargets(frame.route);
         else if (frame.route) setTargets(frame.route);
         if (frame.route?.active !== "sandbox") setFrames(current => ({ ...current, browser: frame }));
       } finally {
@@ -74,7 +74,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
       }
     }
     void refresh(); return () => { active = false; clearTimeout(timer); };
-  }, [tab, threadId, targets.active]);
+  }, [tab, threadId, targets.active, targets.tabId]);
   const frame = tab === "images" ? undefined : frames[tab];
   const browserTabs = frames.browser?.tabs ?? [];
   const url = urlDraft ?? (frames.browser?.url === "about:blank" ? "" : frames.browser?.url ?? "");
@@ -135,7 +135,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     <header><div role="tablist">{(["browser", "computer", "images"] as const).map(id => <button type="button" key={id} role="tab" aria-selected={tab === id} className="button button--ghost button--sm" onClick={() => { setTab(id); setError(""); }}>{t(`chat.tools.${id}`)}</button>)}</div><button type="button" className="button button--ghost button--sm" onClick={onClose}>{t("chat.tools.close")}</button></header>
     {!assistantTools && <p className="chat-settings__hint">{t("chat.tools.nativeOnly")}</p>}
     {tab === "browser" && assistantTools && onBrowserEnabled && <label className="chat-tools__permission"><input type="checkbox" checked={browserEnabled} disabled={busy || working} onChange={event => onBrowserEnabled(event.target.checked)} />{t("chat.tools.browserGrant")}</label>}
-    {tab === "browser" && <BrowserTargets threadId={threadId} targets={targets} windows={isolated === true && computer} working={working} disabled={busy || working} act={act} onChange={changeTargets} />}
+    {tab === "browser" && <BrowserTargets disconnected={frames.browser?.disconnected === true} threadId={threadId} targets={targets} windows={isolated === true && computer} working={working} disabled={busy || working} act={act} onChange={changeTargets} />}
     {error && <p role="alert" className="field__error">{error}</p>}{notice && <p role="status">{notice}</p>}
     {tab === "browser" && targets.active === "embedded" && <div className="chat-tools__toolbar" role="group" aria-label={t("chat.tools.browserTabs")}>
       {browserTabs.map(page => <button key={page.id} type="button" className="button button--ghost button--sm" title={page.url} aria-pressed={page.id === frame?.tabId} disabled={busy || working} onClick={() => void act(() => command("browser", "activate_tab", { tabId: page.id }))}>{(page.title || (page.url !== "about:blank" && page.url) || t("chat.tools.newTab")).slice(0, 48)}</button>)}

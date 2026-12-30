@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context";
 
 export type Mode = "embedded" | "local" | "remote" | "sandbox";
-export interface Targets { active: Mode; available: Mode[] }
+interface SharedPage { mode: "local" | "remote"; tabId: string; label: string }
+export interface Targets { active: Mode; available: Mode[]; tabId?: string | null; pages?: SharedPage[] }
 interface Choice { id: string; title: string; url: string }
 interface Props {
   threadId: string;
@@ -11,11 +12,12 @@ interface Props {
   windows: boolean;
   disabled: boolean;
   working: boolean;
+  disconnected: boolean;
   act: (work: () => Promise<void>) => Promise<void>;
   onChange: (targets: Targets) => void;
 }
 
-export function BrowserTargets({ threadId, targets, windows, disabled, working, act, onChange }: Props) {
+export function BrowserTargets({ threadId, targets, windows, disabled, working, disconnected, act, onChange }: Props) {
   const { t } = useI18n();
   const [editing, setEditing] = useState<"local" | "remote" | null>(null);
   const [port, setPort] = useState("");
@@ -37,9 +39,17 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
     setPort("");
     setChoices([]);
   }
-  function change(action: string, mode: Mode, page?: Choice) {
+  function rediscover(page: SharedPage, replace: boolean) {
     void act(async () => {
-      const next = await call<Targets>(action, page ? { mode, tabId: page.id, url: page.url } : { mode });
+      setEditing(page.mode);
+      setPort("");
+      setChoices([]);
+      setChoices(await call<Choice[]>("rediscover", { mode: page.mode, tabId: page.tabId, ...(replace ? { replace: true } : {}) }));
+    });
+  }
+  function change(action: string, mode: Mode, page?: Choice | SharedPage) {
+    void act(async () => {
+      const next = await call<Targets>(action, page && "id" in page ? { mode, tabId: page.id, url: page.url } : page ? { mode, tabId: page.tabId } : { mode });
       reset(null);
       onChange(next);
     });
@@ -50,12 +60,27 @@ export function BrowserTargets({ threadId, targets, windows, disabled, working, 
       {modes.map(mode => <button key={mode} type="button" className="button button--ghost button--sm"
         aria-pressed={targets.active === mode} disabled={disabled}
         onClick={() => {
-          if (targets.available.includes(mode)) change("select", mode);
+          if ((mode === "local" || mode === "remote") && targets.pages?.some(page => page.mode === mode)) reset(mode);
+          else if (targets.available.includes(mode)) change("select", mode);
           else if (mode === "sandbox") change("attach", mode);
           else if (mode !== "embedded") reset(mode);
         }}>{t(`chat.targets.${mode}`)}</button>)}
       {targets.available.length > 1 && <button type="button" disabled={working} className="button button--ghost button--sm" onClick={() => change("disconnect", "embedded")}>{t("chat.targets.disconnect")}</button>}
     </div>
+    {targets.pages?.map(page => {
+      const selected = targets.active === page.mode && targets.tabId === page.tabId;
+      const label = t(`chat.targets.${page.mode}`) + " · " + page.label;
+      return <div className="chat-tools__toolbar" key={page.mode + page.tabId}>
+        <button type="button" className="button button--ghost button--sm" aria-pressed={selected} disabled={disabled}
+          onClick={() => change("select", page.mode, page)}>{label}</button>
+        <button type="button" className="button button--ghost button--sm" disabled={disabled}
+          onClick={() => rediscover(page, selected && disconnected)}>{t(selected && disconnected ? "chat.targets.reconnect" : "chat.targets.add")}</button>
+        <button type="button" className="button button--ghost button--sm" disabled={working}
+          aria-label={t("chat.targets.revoke") + " · " + label} onClick={() => change("revoke", page.mode, page)}>{t("chat.targets.revoke")}</button>
+      </div>;
+    })}
+    {targets.available.includes("sandbox") && <button type="button" className="button button--ghost button--sm" disabled={working}
+      onClick={() => change("revoke", "sandbox")}>{t("chat.targets.revoke")} · {t("chat.targets.sandbox")}</button>}
     {editing && <>
       <p className="chat-settings__hint">{t(editing === "remote" ? "chat.targets.tunnel" : "chat.targets.localHint")} {t("chat.targets.scope")}</p>
       <form className="chat-tools__toolbar" onSubmit={event => { event.preventDefault(); discover(); }}>

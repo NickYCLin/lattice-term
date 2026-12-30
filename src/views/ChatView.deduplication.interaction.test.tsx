@@ -81,13 +81,19 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   const host = installHostDom();
   const root = createRoot(host as unknown as Element);
   const page = { id: "A", url: "https://example.org/", title: "Example" };
+  const shared = { active: "local", available: ["embedded", "local"], tabId: "A", pages: [{ mode: "local", tabId: "A", label: "Example" }] };
   vi.mocked(invoke).mockImplementation(async (name, args) => {
     if (name === "chat_tools_status") return { isolated: true, computer: true };
     if (args && "action" in args) {
       if (args.action === "discover") return [page];
       if (args.action === "screenshot") return { image: "sandbox", fingerprint: "receipt", width: 800, height: 600 };
       if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
-      if (args.action === "attach") return { active: "local", available: ["embedded", "local"] };
+      if (args.action === "rediscover") return [{ ...page, id: "B", title: "Other" }];
+      if (args.action === "revoke") return shared;
+      if (args.action === "attach") {
+        if ("args" in args && (args.args as { tabId: string }).tabId === "B") return { ...shared, tabId: "B", pages: [{ mode: "local", tabId: "B", label: "Other" }, ...shared.pages] };
+        return shared;
+      }
       if (args.action === "disconnect") return { active: "embedded", available: ["embedded"] };
     }
     return { image: null, tabs: [] };
@@ -105,6 +111,14 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "attach", args: { mode: "local", tabId: page.id, url: page.url } });
     expect(props(button("本機"))["aria-pressed"]).toBe(true);
     expect(button("＋")).toBeUndefined();
+    await click("再分享分頁");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "rediscover", args: { mode: "local", tabId: "A" } });
+    await click("分享此分頁");
+    expect(props(button("本機 · Other"))["aria-pressed"]).toBe(true);
+    expect(props(button("本機 · Example"))["aria-pressed"]).toBe(false);
+    await click("解除分享");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "revoke", args: { mode: "local", tabId: "B" } });
+    expect(button("本機 · Other")).toBeUndefined();
     await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
     expect(props(button("中斷所有分享")).disabled).toBe(false);
     expect(props(button("遠端")).disabled).toBe(true);
