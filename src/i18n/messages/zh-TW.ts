@@ -3355,7 +3355,7 @@ export const zhTW = {
   "chat.targets.connecting": "連線中，請留意瀏覽器的授權提示。",
   "chat.targets.ready": "已連線，請在兩分鐘內選擇要分享的分頁。",
   "chat.targets.scope": "啟用瀏覽器工具後，助理可切換至已分享的分頁，讀取及操作登入中的網頁。切回內建不會撤銷分享。",
-  "chat.targets.sandboxHint": "沙盒使用獨立 Windows 桌面。可輸入網址並擷取畫面；請在沙盒視窗接手，助理使用電腦工具操作。",
+  "chat.targets.sandboxHint": "助理透過瀏覽器工具操作 Windows 沙盒中的專用 Edge 分頁。桌面控制是獨立權限。",
   "chat.tools.browserGrant": "允許助理操作內建與已分享的瀏覽器",
 } as const;
 

@@ -3580,8 +3580,88 @@ fn computer_stdio() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+async fn sandbox_edge_stdio() -> std::io::Result<()> {
+    use std::{path::Path, process::Stdio, time::Duration};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let executable = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    .into_iter()
+    .find(|path| Path::new(path).is_file())
+    .ok_or(std::io::ErrorKind::NotFound)?;
+    let profile = tempfile::tempdir()?;
+    let mut edge = tokio::process::Command::new(executable)
+        .args([
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=0",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-mode",
+        ])
+        .arg(format!("--user-data-dir={}", profile.path().display()))
+        .arg("about:blank")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let endpoint = profile.path().join("DevToolsActivePort");
+    let (port, path) = tokio::time::timeout(Duration::from_secs(45), async {
+        loop {
+            if let Ok(contents) = std::fs::read_to_string(&endpoint) {
+                let mut lines = contents.lines();
+                if let (Some(port), Some(path)) = (
+                    lines.next().and_then(|line| line.parse::<u16>().ok()),
+                    lines.next(),
+                ) {
+                    if port >= 1024 && path.starts_with("/devtools/browser/") && path.len() < 110 {
+                        break (port, path.to_owned());
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await?;
+    let mut socket = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let mut output = tokio::io::stdout();
+    output
+        .write_all(format!("{port}\n{path}\n").as_bytes())
+        .await?;
+    output.flush().await?;
+    let mut input = tokio::io::stdin();
+    let mut inbound = [0; 16384];
+    let mut outbound = [0; 16384];
+    loop {
+        tokio::select! {
+            result = input.read(&mut inbound) => {
+                let count = result?;
+                if count == 0 {break;}
+                socket.write_all(&inbound[..count]).await?;
+            }
+            result = socket.read(&mut outbound) => {
+                let count = result?;
+                if count == 0 {break;}
+                output.write_all(&outbound[..count]).await?;
+                output.flush().await?;
+            }
+        }
+    }
+    edge.kill().await
+}
+
 #[tokio::main]
 async fn main() {
+    #[cfg(windows)]
+    if env::args().nth(1).as_deref() == Some("--sandbox-edge-stdio") {
+        std::process::exit(if sandbox_edge_stdio().await.is_ok() {
+            0
+        } else {
+            1
+        });
+    }
     if env::args().nth(1).as_deref() == Some("--computer-stdio") {
         if let Err(error) = computer_stdio() {
             println!("{}", serde_json::json!({"error":error}));

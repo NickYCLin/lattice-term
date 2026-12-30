@@ -354,9 +354,6 @@ fn selected_page(pages: &[Value], id: Option<&str>) -> Result<Value, String> {
 }
 pub async fn preview(id: &str) -> Result<Value, String> {
     let status = routes::status(id).await;
-    if status["active"] == "sandbox" {
-        return Ok(json!({"image":null,"tabs":[],"route":status}));
-    }
     if status["active"] != "embedded" {
         return match routes::run(
             id,

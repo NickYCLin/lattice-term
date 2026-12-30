@@ -24,7 +24,7 @@ struct Routes {
     tab: Option<String>,
     grants: Vec<Grant>,
     pending: Option<Pending>,
-    sandbox: bool,
+    sandbox: Option<(Peer, String)>,
 }
 type Session = Arc<Mutex<Routes>>;
 fn sessions() -> &'static Mutex<HashMap<String, Session>> {
@@ -38,7 +38,7 @@ fn reclaim_empty(entries: &mut HashMap<String, Session>) {
     entries.retain(|_, session| {
         Arc::strong_count(session) > 1
             || !session.try_lock().is_ok_and(|routes| {
-                routes.pending.is_none() && routes.grants.is_empty() && !routes.sandbox
+                routes.pending.is_none() && routes.grants.is_empty() && routes.sandbox.is_none()
             })
     });
 }
@@ -46,6 +46,17 @@ pub async fn disconnect(id: &str) {
     let removed = sessions().lock().await.remove(id);
     if let Some(session) = removed {
         *session.lock().await = Routes::default();
+    }
+}
+#[cfg(windows)]
+pub(crate) async fn invalidate_sandbox() {
+    let entries: Vec<_> = sessions().lock().await.values().cloned().collect();
+    for entry in entries {
+        let mut routes = entry.lock().await;
+        routes.sandbox = None;
+        if routes.active() == "sandbox" {
+            let _ = routes.select("embedded", None);
+        }
     }
 }
 pub(super) async fn clear() {
@@ -81,7 +92,7 @@ impl Routes {
                 available.push(mode);
             }
         }
-        if self.sandbox {
+        if self.sandbox.is_some() {
             available.push("sandbox");
         }
         let pages: Vec<_> = self
@@ -94,7 +105,14 @@ impl Routes {
     fn select(&mut self, mode: &str, tab: Option<&str>) -> Result<Value, String> {
         self.tab = match mode {
             "embedded" => None,
-            "sandbox" if self.sandbox => None,
+            "sandbox" => Some(
+                self.sandbox
+                    .as_ref()
+                    .filter(|(_, id)| tab.is_none_or(|value| value == id))
+                    .ok_or("尚未授權沙盒分頁。")?
+                    .1
+                    .clone(),
+            ),
             _ => {
                 let mut matches = self.grants.iter().filter(|grant| {
                     grant.mode == mode && tab.is_none_or(|value| value == grant.tab)
@@ -137,7 +155,7 @@ pub async fn configure(
         let session = session(id).await.ok_or("分享已失效。")?;
         let mut routes = session.lock().await;
         if action == "revoke" && mode == "sandbox" {
-            routes.sandbox = false;
+            routes.sandbox = None;
             if routes.active() == mode {
                 return routes.select("embedded", None);
             }
@@ -272,8 +290,14 @@ pub async fn configure(
         }
         #[cfg(windows)]
         "attach" if mode == "sandbox" => {
-            super::super::sandbox::open_edge("about:blank").await?;
-            routes.sandbox = true;
+            let edge = tokio::time::timeout(std::time::Duration::from_secs(300), Peer::sandbox())
+                .await
+                .map_err(|_| "啟動沙盒 Edge 逾時。")??;
+            if !super::super::sandbox::allowed()? {
+                return Err("沙盒電腦控制已關閉。".into());
+            }
+            routes.sandbox = Some(edge);
+            return routes.select(mode, None);
         }
         _ => return Err("不支援這個瀏覽器模式。".into()),
     }
@@ -309,26 +333,14 @@ pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<V
         if !super::super::sandbox::allowed()? {
             return Err("沙盒電腦控制已關閉。".into());
         }
-        if action == "navigate" {
-            super::super::sandbox::open_edge(super::http_url(args)?).await?;
-        } else if matches!(action, "click" | "type" | "key" | "scroll")
-            && args["fingerprint"].is_string()
+        let (peer, tab) = routes.sandbox.as_ref().ok_or("沙盒連線已失效。")?;
+        if args["tabId"]
+            .as_str()
+            .is_some_and(|expected| expected != tab)
         {
-            let mut input = args.clone();
-            if action == "scroll" {
-                input["units"] =
-                    json!(-input["delta"].as_f64().ok_or("缺少捲動量。")?.signum() as i32 * 3);
-            }
-            return super::super::computer::action(id, action, input)
-                .await
-                .map(Some);
-        } else if !matches!(action, "screenshot" | "open") {
-            return Err(
-                "沙盒使用畫面操作，請用 computer_screenshot 取得畫面收據，再使用 computer_* 操作。"
-                    .into(),
-            );
+            return Err("沙盒分頁已變更。".into());
         }
-        return super::super::computer::action(id, "capture", json!({}))
+        return browser_action(Target::Shared(peer, tab), action, args.clone())
             .await
             .map(Some);
     }
@@ -359,13 +371,13 @@ mod tests {
             .map(|index| (index.to_string(), Session::default()))
             .collect();
         let configuring = entries["0"].clone();
-        entries["1"].try_lock().unwrap().sandbox = true;
+        let retained = entries["1"].clone();
         reclaim_empty(&mut entries);
         assert_eq!(entries.len(), 2);
         drop(configuring);
         reclaim_empty(&mut entries);
         assert_eq!(entries.len(), 1);
-        assert!(entries.contains_key("1"));
+        assert!(Arc::ptr_eq(&retained, &entries["1"]));
     }
 
     #[tokio::test]

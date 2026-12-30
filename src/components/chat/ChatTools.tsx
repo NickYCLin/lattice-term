@@ -52,7 +52,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   }
   async function command(target: "browser" | "computer", action: string, args: Record<string, unknown> = {}) {
     const tabId = target === "browser" ? frameRef.current.browser?.tabId : undefined;
-    const frame = await invoke<Frame>(target === "browser" ? "chat_browser_action" : "chat_computer_action", { threadId, action, args: { tabId, ...(target === "browser" ? { mode: targets.active, ...(sandbox ? { fingerprint: frameRef.current.browser?.fingerprint } : {}) } : {}), ...args, ...(target === "computer" && action !== "capture" ? { fingerprint: frameRef.current.computer?.fingerprint } : {}) } });
+    const frame = await invoke<Frame>(target === "browser" ? "chat_browser_action" : "chat_computer_action", { threadId, action, args: { tabId, ...(target === "browser" ? { mode: targets.active } : {}), ...args, ...(target === "computer" && action !== "capture" ? { fingerprint: frameRef.current.computer?.fingerprint } : {}) } });
     if (!mounted.current || !frame) return;
     if (frame.notice) setNotice(frame.notice);
     if (target === "browser" || frame.image) setFrames(current => ({ ...current, [target]: frame }));
@@ -69,7 +69,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
         if (!active || !frame || revision !== previewRevision.current) return;
         if (frame.route && (frame.route.active !== targets.active || frame.route.tabId !== targets.tabId)) changeTargets(frame.route);
         else if (frame.route) setTargets(frame.route);
-        if (frame.route?.active !== "sandbox") setFrames(current => ({ ...current, browser: frame }));
+        setFrames(current => ({ ...current, browser: frame }));
       } finally {
         if (active) timer = setTimeout(() => void refresh(), 1500);
       }
@@ -79,12 +79,8 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const frame = tab === "images" ? undefined : frames[tab];
   const browserTabs = frames.browser?.tabs ?? [];
   const url = urlDraft ?? (frames.browser?.url === "about:blank" ? "" : frames.browser?.url ?? "");
-  const unavailable = busy || working || (tab === "browser" ? !(sandbox ? frame?.fingerprint : frame?.tabId) : !computer);
+  const unavailable = busy || working || (tab === "browser" ? !frame?.tabId : !computer);
   function queueBrowserInput(action: string, args: Record<string, unknown>) {
-    if (sandbox) {
-      if (!unavailable) void act(() => command("browser", action, args));
-      return;
-    }
     if (lock.current || pendingInput.current >= 64 || !frame?.tabId) return;
     const tabId = frame.tabId;
     pendingInput.current++;
@@ -145,8 +141,8 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
       {browserTabs.length > 1 && <button type="button" className="button button--ghost button--sm" disabled={unavailable} onClick={() => void act(() => command("browser", "close_tab"))}>{t("chat.tools.closeTab")}</button>}
     </div>}
     {tab === "browser" && <form className="chat-tools__toolbar" onSubmit={event => { event.preventDefault(); if (!busy) void act(() => command("browser", "navigate", { url })); }}>
-      {!sandbox && <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.back")} onClick={() => void act(() => command("browser", "back"))}>←</button>}
-      {!sandbox && <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.forward")} onClick={() => void act(() => command("browser", "forward"))}>→</button>}
+      <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.back")} onClick={() => void act(() => command("browser", "back"))}>←</button>
+      <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.forward")} onClick={() => void act(() => command("browser", "forward"))}>→</button>
       <input className="input" type="url" value={url} onChange={event => setUrlDraft(event.target.value)} disabled={busy} aria-label={t("chat.tools.url")} placeholder="https://example.com" required />
       <button className="button button--secondary button--sm" disabled={working || busy}>{t("chat.tools.go")}</button>
       <button type="button" className="button button--ghost button--sm" disabled={busy || working || (!sandbox && unavailable)} onClick={() => void act(() => command("browser", sandbox ? "screenshot" : "reload"))}>{t(sandbox ? "chat.targets.capture" : "chat.tools.reload")}</button>

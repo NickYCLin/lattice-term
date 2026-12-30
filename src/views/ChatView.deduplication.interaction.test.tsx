@@ -113,7 +113,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
       if (args.action === "clear_history") return [];
       if (args.action === "ssh_profiles") return [{ id: "fixture", name: "Demo", group: "Lab" }];
       if (args.action === "discover") return [page];
-      if (args.action === "screenshot") return { image: "sandbox", fingerprint: "receipt", width: 800, height: 600 };
+      if (args.action === "screenshot") return { image: "sandbox", tabId: "edge-tab", width: 800, height: 600 };
       if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
       if (args.action === "rediscover") return [{ ...page, id: "B", title: "Other" }];
       if (args.action === "revoke") return shared;
@@ -166,7 +166,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     await click("擷取沙盒畫面");
     const screen = allNodes(host).find(node => node.tagName === "IMG")!;
     await act(async () => props(screen).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault: vi.fn() }));
-    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "key", args: { mode: "sandbox", key: "Enter", fingerprint: "receipt", tabId: undefined } });
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "key", args: { mode: "sandbox", key: "Enter", inputOnly: true, tabId: "edge-tab" } });
   } finally {
     await act(async () => root.unmount());
     restore();

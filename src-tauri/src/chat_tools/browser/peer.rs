@@ -14,6 +14,8 @@ struct Connection {
 pub(super) struct Peer {
     connection: Mutex<Connection>,
     session: Option<String>,
+    #[cfg(windows)]
+    _guest: Option<tokio::process::Child>,
     _gateway: Option<crate::jump::Gateway>,
 }
 
@@ -163,8 +165,55 @@ impl Peer {
                 sequence: 0,
             }),
             session: None,
+            #[cfg(windows)]
+            _guest: None,
             _gateway: gateway,
         })
+    }
+    #[cfg(windows)]
+    pub(super) async fn sandbox() -> Result<(Self, String), String> {
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+        let mut command = super::super::sandbox::edge_command().await?;
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let input = child.stdin.take().ok_or("無法寫入沙盒。")?;
+        let output = child.stdout.take().ok_or("無法讀取沙盒。")?;
+        let mut response = BufReader::new(output).take(160);
+        let mut endpoint = String::new();
+        for _ in 0..2 {
+            response
+                .read_line(&mut endpoint)
+                .await
+                .map_err(|_| "無法讀取沙盒 Edge 連線。")?;
+        }
+        let address = parse_endpoint(&endpoint)?;
+        let stream: Box<dyn BrowserStream> =
+            Box::new(tokio::io::join(response.into_inner(), input));
+        let (socket, _) = client_async(address, stream)
+            .await
+            .map_err(|_| "無法連接沙盒 Edge。")?;
+        let mut peer = Self {
+            connection: Mutex::new(Connection {
+                socket,
+                sequence: 0,
+            }),
+            session: None,
+            _gateway: None,
+            _guest: Some(child),
+        };
+        let result = peer
+            .call("Target.createTarget", json!({"url":"about:blank"}), None)
+            .await?;
+        let tab = result["targetId"]
+            .as_str()
+            .ok_or("無法建立沙盒分頁。")?
+            .to_owned();
+        peer.attach(&tab).await?;
+        Ok((peer, tab))
     }
     async fn call(
         &self,

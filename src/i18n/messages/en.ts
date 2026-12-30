@@ -3442,6 +3442,6 @@ export const en: Messages = {
   "chat.targets.connecting": "Connecting. Check the browser for a permission prompt.",
   "chat.targets.ready": "Connected. Choose a tab to share within two minutes.",
   "chat.targets.scope": "With browser tools enabled the assistant can switch to shared tabs and read or operate signed-in pages. Switching back does not revoke access.",
-  "chat.targets.sandboxHint": "Enter a URL and capture the isolated Windows desktop. Use the sandbox window for manual input. The assistant uses computer tools.",
+  "chat.targets.sandboxHint": "The assistant uses browser tools on one dedicated Edge tab in Windows Sandbox. Desktop access is separate.",
   "chat.tools.browserGrant": "Allow the assistant to control embedded and shared browsers",
 };

@@ -302,7 +302,7 @@ async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Val
                 json!(["embedded", "local", "remote"]),
             )
         } else {
-            ("List the current browser and modes shared with this conversation. Sandbox uses computer_screenshot and computer_* for input.", json!(["embedded", "local", "remote", "sandbox"]))
+            ("List the current browser and modes shared with this conversation. Sandbox uses browser tools on a dedicated Edge tab.", json!(["embedded", "local", "remote", "sandbox"]))
         };
         {
             for (name, description, properties, required) in [
@@ -442,6 +442,7 @@ async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Val
                 }
                 if status["active"] == "sandbox" {
                     status["active"] = Value::Null;
+                    status["tabId"] = Value::Null;
                 }
             }
         }

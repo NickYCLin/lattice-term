@@ -52,6 +52,7 @@ pub(crate) async fn chat_sandbox_preference(enabled: Option<bool>) -> Result<boo
                 .map_err(|e| e.to_string())?;
         }
         super::computer::invalidate_sandbox();
+        super::browser::routes::invalidate_sandbox().await;
     }
     preference(dir)
 }
@@ -139,59 +140,36 @@ async fn sandbox_command(capture: bool) -> Result<(PathBuf, String), String> {
     Ok((winapp, id))
 }
 
-pub async fn open_edge(url: &str) -> Result<(), String> {
-    if !allowed()? {
-        return Err("共用設定已關閉沙箱電腦控制。".into());
-    }
-    tokio::time::timeout(std::time::Duration::from_secs(300), async {
-        let (winapp, id) = sandbox_command(true).await?;
-        if !allowed()? {
-            return Err("沙箱權限已變更。".to_owned());
-        }
-        let mut exec = command(&winapp);
-        let uri = reqwest::Url::parse(url).map_err(|_| "網址無效。")?;
-        use base64::Engine;
-        let encoded = base64::engine::general_purpose::STANDARD.encode(uri.as_str());
-        let script = format!("$ErrorActionPreference='Stop'; $url=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')); Start-Process -FilePath ('microsoft-edge:' + $url)");
-        exec.env("WINAPP_CLI_TELEMETRY_OPTOUT", "1").args([
-            "target",
-            "exec",
-            "sandbox",
-            "--expect-sandbox",
-            &id,
-            "--",
-            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]);
-        let result = exec.output().await.map_err(|error| error.to_string())?;
-        if !result.status.success() {
-            return Err("無法在 Windows Sandbox 開啟 Edge。".into());
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|_| "啟動沙盒瀏覽器逾時。".to_owned())?
+pub async fn agent_command(capture: bool) -> Result<Command, String> {
+    guest_command(capture, false).await
 }
 
-pub async fn agent_command(capture: bool) -> Result<Command, String> {
+pub async fn edge_command() -> Result<Command, String> {
+    if !allowed()? {
+        return Err("沙盒電腦控制已關閉。".into());
+    }
+    guest_command(true, true).await
+}
+
+async fn guest_command(capture: bool, browser: bool) -> Result<Command, String> {
     let (winapp, id) = sandbox_command(capture).await?;
     let scoped = || {
         let mut cmd = command(&winapp);
         cmd.env("WINAPP_CLI_TELEMETRY_OPTOUT", "1");
         cmd
     };
+    let destination = if browser {
+        format!(
+            "lattice/edge-{}.exe",
+            getrandom::u64().map_err(|error| error.to_string())?
+        )
+    } else {
+        "lattice/lattice-agent.exe".to_owned()
+    };
     let mut push = scoped();
     push.args(["target", "push", "sandbox"])
         .arg(crate::remote_host::agent_path()?)
-        .args([
-            "lattice/lattice-agent.exe",
-            "--expect-sandbox",
-            &id,
-            "--json",
-        ]);
+        .args([&destination, "--expect-sandbox", &id, "--json"]);
     let pushed = json_output(push).await?;
     let guest = pushed["targetPath"]
         .as_str()
@@ -205,7 +183,11 @@ pub async fn agent_command(capture: bool) -> Result<Command, String> {
         &id,
         "--",
         guest,
-        "--computer-stdio",
+        if browser {
+            "--sandbox-edge-stdio"
+        } else {
+            "--computer-stdio"
+        },
     ]);
     Ok(exec)
 }
@@ -245,6 +227,63 @@ mod tests {
                 .contains("共用設定已關閉")
         );
         assert!(chat_sandbox_preference(Some(true)).await.unwrap());
+    }
+    #[tokio::test]
+    #[ignore = "starts and stops a disposable Edge test sandbox"]
+    async fn live_edge_dom() {
+        use super::super::browser::{action, routes};
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        super::super::set_data_root(dir.path().to_owned());
+        let id = sandbox_id(dir.path());
+        let result: Result<(), String> = async {
+            let status =
+                routes::configure(None, "edge-test", "attach", &json!({"mode":"sandbox"})).await?;
+            let args = json!({"mode":"sandbox","tabId":status["tabId"]});
+            let snapshot = action("edge-test", "snapshot", args.clone()).await?;
+            let frame = action("edge-test", "screenshot", args.clone()).await?;
+            let dom: Value = serde_json::from_str(
+                snapshot["result"]["value"]
+                    .as_str()
+                    .ok_or("無法讀取 DOM。")?,
+            )
+            .map_err(|error| error.to_string())?;
+            if dom["url"] != "about:blank"
+                || !dom["elements"].is_array()
+                || frame["tabId"] != status["tabId"]
+                || frame["image"].as_str().is_none_or(str::is_empty)
+                || frame["fingerprint"].is_string()
+            {
+                return Err("沙盒分頁回應錯誤".into());
+            }
+            if action(
+                "edge-test",
+                "snapshot",
+                json!({"mode":"sandbox","tabId":"other"}),
+            )
+            .await
+            .is_ok()
+            {
+                return Err("不應允許其他分頁。".into());
+            }
+            chat_sandbox_preference(Some(false)).await?;
+            if action("edge-test", "snapshot", args).await.is_ok() {
+                return Err("撤銷失敗".into());
+            }
+            Ok(())
+        }
+        .await;
+        let stop = command(
+            &dirs::data_local_dir()
+                .unwrap()
+                .join("Microsoft/WindowsApps/wsb.exe"),
+        )
+        .args(["stop", "--id", &id])
+        .output()
+        .await
+        .unwrap();
+        result.unwrap();
+        assert!(stop.status.success());
     }
     #[test]
     fn missing_preference_defaults_on_and_conflicting_files_are_preserved() {
