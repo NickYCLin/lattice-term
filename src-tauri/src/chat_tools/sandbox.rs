@@ -266,6 +266,7 @@ mod tests {
             {
                 return Err("不應允許其他分頁。".into());
             }
+            routes::verify_shared_inputs("edge-test").await?;
             chat_sandbox_preference(Some(false)).await?;
             if action("edge-test", "snapshot", args).await.is_ok() {
                 return Err("撤銷失敗".into());

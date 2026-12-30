@@ -310,6 +310,23 @@ pub async fn select(id: &str, args: &Value) -> Result<Value, String> {
     }
     Routes::default().select(mode, args["tabId"].as_str())
 }
+#[cfg(test)]
+pub(crate) async fn verify_shared_inputs(id: &str) -> Result<(), String> {
+    let session = session(id).await.unwrap();
+    let routes = session.lock().await;
+    #[cfg(windows)]
+    if routes.active() == "sandbox" {
+        let (peer, tab) = routes.sandbox.as_ref().unwrap();
+        return super::verify_inputs(Target::Shared(peer, tab), tab).await;
+    }
+    let grant = routes
+        .grants
+        .iter()
+        .find(|grant| Some(&grant.tab) == routes.tab.as_ref())
+        .unwrap();
+    super::verify_inputs(Target::Shared(&grant.peer, &grant.tab), &grant.tab).await
+}
+
 pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<Value>, String> {
     let Some(session) = session(id).await else {
         if args["mode"].as_str().is_some_and(|mode| mode != "embedded") {
@@ -414,6 +431,7 @@ mod tests {
         let grant =
             json!({"mode":"local","port":browser.port,"tabId":first["id"],"url":first["url"]});
         configure(None, id, "attach", &grant).await?;
+        verify_shared_inputs(id).await?;
         assert!(super::super::endpoint(id).await.is_err());
         assert!(select("another", &args).await.is_err());
         let other = browser_action(Target::Embedded(browser.port), "new_tab", json!({})).await?;
