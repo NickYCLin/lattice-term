@@ -18,8 +18,19 @@ fn playwright(endpoint: &str) -> (String, Vec<String>) {
     args.extend(["--cdp-endpoint".into(), endpoint.into()]);
     (if cfg!(windows) { "cmd" } else { "npx" }.into(), args)
 }
+fn native_server() -> serde_json::Value {
+    serde_json::json!({"command":command(),"args":["--mcp-chat-tools"],"env":{"LATTICETERM_CHAT_TOOLS_URL":"${LATTICETERM_CHAT_TOOLS_URL}"}})
+}
+
+#[tauri::command]
+pub(crate) fn gemini_browser_config() -> String {
+    let mut server = native_server();
+    server["trust"] = false.into();
+    serde_json::json!({"mcpServers":{"latticeterm_chat_tools":server}}).to_string()
+}
+
 pub(crate) fn claude_arguments(endpoint: Option<&str>) -> Vec<String> {
-    let mut servers = serde_json::json!({"latticeterm_chat_tools":{"command":command(),"args":["--mcp-chat-tools"],"env":{"LATTICETERM_CHAT_TOOLS_URL":"${LATTICETERM_CHAT_TOOLS_URL}"}}});
+    let mut servers = serde_json::json!({"latticeterm_chat_tools":native_server()});
     if let Some(endpoint) = endpoint {
         let (command, args) = playwright(endpoint);
         servers["latticeterm_browser"] = serde_json::json!({"command":command,"args":args});
@@ -84,6 +95,20 @@ pub(crate) fn session_arguments(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gemini_config_uses_only_a_capability_placeholder() {
+        let settings: serde_json::Value =
+            serde_json::from_str(&super::gemini_browser_config()).unwrap();
+        let server = &settings["mcpServers"]["latticeterm_chat_tools"];
+        assert_eq!(server["trust"], false);
+        assert_eq!(server["args"], serde_json::json!(["--mcp-chat-tools"]));
+        assert_eq!(
+            server["env"][crate::chat_tools::environment()],
+            "${LATTICETERM_CHAT_TOOLS_URL}"
+        );
+        assert!(!settings.to_string().contains("127.0.0.1"));
+    }
+
     #[test]
     fn foreground_claude_keeps_fleet_configuration_and_original_resume_arguments() {
         let original = vec!["--mcp-config", "fleet.json", "--resume", "native-id"]

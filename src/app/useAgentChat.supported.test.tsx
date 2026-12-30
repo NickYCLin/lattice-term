@@ -56,7 +56,11 @@ it("defaults browser and sharing only for newly created desktop conversations", 
       expect(access.defaultShares.has(enabled.id)).toBe(true);
       const disabled = chat.createThread({ definitionId: "codex", workingDirectory: "/work", model: "", permission: "ask", browserEnabled: false });
       expect(disabled.browserEnabled).toBe(false);
-      const unsupported = chat.createThread({ definitionId: "gemini", workingDirectory: "/work", model: "", permission: "ask" });
+      const gemini = chat.createThread({ definitionId: "gemini", workingDirectory: "/work", model: "", permission: "workspaceWrite" });
+      expect(gemini.browserEnabled).toBe(false);
+      const optedIn = chat.createThread({ definitionId: "gemini", workingDirectory: "/work", model: "", permission: "workspaceWrite", browserEnabled: true });
+      expect(optedIn.browserEnabled).toBe(true);
+      const unsupported = chat.createThread({ definitionId: "antigravity", workingDirectory: "/work", model: "", permission: "ask", browserEnabled: true });
       expect(unsupported.browserEnabled).toBe(false);
     });
   } finally { await act(async () => { root.unmount(); }); access.reset(null); }

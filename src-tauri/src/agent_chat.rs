@@ -1648,8 +1648,12 @@ fn send_with_retry<S: ChatSink>(
         validate_id(&request.turn_id, "turn id")?;
         let dialect = Dialect::from_definition(&request.definition_id)
             .ok_or_else(|| "This CLI has no chat mode.".to_string())?;
-        if request.browser_enabled && !matches!(dialect, Dialect::Codex | Dialect::Claude) {
-            return Err("Browser control currently requires Codex or Claude Code.".to_string());
+        if request.browser_enabled
+            && !matches!(dialect, Dialect::Codex | Dialect::Claude | Dialect::Gemini)
+        {
+            return Err(
+                "Browser control currently requires Codex, Claude Code or Gemini CLI.".to_string(),
+            );
         }
         if (request.native_action.is_some() && dialect != Dialect::Codex)
             || (request.plan_mode.is_some() && !matches!(dialect, Dialect::Codex | Dialect::Claude))
@@ -1832,7 +1836,8 @@ fn send_with_retry<S: ChatSink>(
             // Only Claude reaches this point with an effort (validated above).
             command.args(["--effort", effort]);
         }
-        if dialect == Dialect::Claude {
+        command.env_remove(crate::chat_tools::environment());
+        if dialect == Dialect::Claude || (dialect == Dialect::Gemini && request.browser_enabled) {
             let tools_url = crate::chat_tools::ensure(
                 &request.thread_id,
                 working_directory.clone(),
@@ -1840,6 +1845,8 @@ fn send_with_retry<S: ChatSink>(
             )
             .await?;
             command.env(crate::chat_tools::environment(), tools_url);
+        }
+        if dialect == Dialect::Claude {
             let browser_endpoint = if request.browser_enabled {
                 crate::chat_tools::browser::endpoint(&request.thread_id)
                     .await

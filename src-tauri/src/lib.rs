@@ -6801,6 +6801,7 @@ pub fn run() {
             agent_chat_stop,
             agent_chat_close,
             agent_chat_general_directory,
+            crate::agent_chat::browser::gemini_browser_config,
             agent_chat_delete_native_conversation,
             agent_chat_restore_codex_conversation,
             agent_chat_respond,

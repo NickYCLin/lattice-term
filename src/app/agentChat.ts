@@ -116,7 +116,7 @@ export interface ChatUsage {
 
 /** Assistants that can drive the isolated browser tool in chat. */
 export function supportsBrowser(definitionId: ChatDefinitionId): boolean {
-  return definitionId === "codex" || definitionId === "claude";
+  return definitionId === "codex" || definitionId === "claude" || definitionId === "gemini";
 }
 
 /**

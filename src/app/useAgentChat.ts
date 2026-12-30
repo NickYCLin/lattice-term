@@ -528,7 +528,7 @@ export function useAgentChat(
 
   const create = useCallback((settings: ChatThreadCreation) => {
     const thread = createThread({ ...settings,
-      browserEnabled: settings.browserEnabled ?? settings.provider !== "cliproxyapi",
+      browserEnabled: settings.browserEnabled ?? (settings.provider !== "cliproxyapi" && settings.definitionId !== "gemini"),
     });
     // The ref is what `send` consults, and a caller that creates a thread
     // and sends into it in the same tick (an automation firing) runs before

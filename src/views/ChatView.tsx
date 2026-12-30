@@ -1008,6 +1008,16 @@ export function ThreadPane({
   }
 
   const clipboard = useChatClipboardFallback(thread.id, () => { void pasteImage(true); });
+  async function copyGeminiConfig() {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const { copyTextToClipboard } = await import("../app/clipboardText");
+      await copyTextToClipboard(await invoke<string>("gemini_browser_config"));
+      setStatusMessage(t("chat.browser.gemini.copied"));
+    } catch (reason) {
+      setNotice(String(reason));
+    }
+  }
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) { clipboard.onPaste(event); }
 
   async function chooseAttachments(kind: "image" | "file") {
@@ -1301,8 +1311,13 @@ export function ThreadPane({
                 <input type="checkbox" checked={thread.browserEnabled === true} disabled={settingsLocked}
                   onChange={(event) => chat.updateThread(thread.id, { browserEnabled: event.target.checked })} />
                 <span className="checkbox__box" aria-hidden="true"><CheckIcon size={14} /></span>
-                <span><strong>{t("chat.browser")}</strong><small>{t("chat.browser.hint")}</small></span>
+                <span><strong>{t("chat.browser")}</strong><small>{t(thread.definitionId === "gemini" ? "chat.browser.gemini.hint" : "chat.browser.hint")}</small></span>
               </label>
+            )}
+            {thread.definitionId === "gemini" && (
+              <button type="button" className="button button--ghost button--sm" onClick={copyGeminiConfig}>
+                {t("chat.browser.gemini.copy")}
+              </button>
             )}
             {!directProxy && <ChatMcpAccess thread={thread} />}
             {!directProxy && (thread.definitionId === "claude" ||
@@ -1424,7 +1439,7 @@ export function ThreadPane({
         </div>
       </div>
 
-      {toolsOpen && <ChatTools key={thread.id} threadId={thread.id} directory={thread.workingDirectory} busy={running || Boolean(thread.pendingOperation)} assistantTools={!directProxy && ["codex", "claude"].includes(thread.definitionId)} browserEnabled={thread.browserEnabled === true} onClose={() => setToolsOpen(false)} />}
+      {toolsOpen && <ChatTools key={thread.id} threadId={thread.id} directory={thread.workingDirectory} busy={running || Boolean(thread.pendingOperation)} assistantTools={!directProxy && supportsBrowser(thread.definitionId) && (thread.definitionId !== "gemini" || thread.browserEnabled === true)} browserEnabled={thread.browserEnabled === true} onClose={() => setToolsOpen(false)} />}
       </div>
 
       {!thread.archived && (
