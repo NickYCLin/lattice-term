@@ -524,16 +524,30 @@ fn http_url(args: &Value) -> Result<&str, String> {
     }
     Ok(url)
 }
+#[cfg_attr(test, derive(Clone, Copy))]
 enum Target<'a> {
     Embedded(u16),
     Shared(&'a peer::Peer, &'a str),
 }
 impl Target<'_> {
-    async fn pages(&self) -> Result<Vec<Value>, String> {
+    async fn pages(&self, wait_for_navigation: bool) -> Result<Vec<Value>, String> {
         match self {
             Self::Embedded(port) => targets(*port).await,
             Self::Shared(peer, tab) => {
-                let page = selected_page(&peer.pages().await?, Some(tab))?;
+                let mut page = selected_page(&peer.pages().await?, Some(tab))?;
+                if wait_for_navigation && page["url"] == "" {
+                    page = tokio::time::timeout(Duration::from_secs(2), async {
+                        loop {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            let current = selected_page(&peer.pages().await?, Some(tab))?;
+                            if current["url"] != "" {
+                                return Ok::<_, String>(current);
+                            }
+                        }
+                    })
+                    .await
+                    .map_err(|_| "分頁仍在載入，請重新確認畫面。")??;
+                }
                 if !routes::shareable(&page) {
                     return Err("此分頁無法分享。".into());
                 }
@@ -549,7 +563,7 @@ impl Target<'_> {
     }
 }
 async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result<Value, String> {
-    let pages = target.pages().await?;
+    let pages = target.pages(false).await?;
     if action == "screenshot" && pages.is_empty() {
         return Ok(json!({"image":null,"tabs":[]}));
     }
@@ -683,7 +697,7 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
     let mut image = Value::Null;
     let mut current = page.clone();
     for _ in 0..20 {
-        current = selected_page(&target.pages().await?, page["id"].as_str())?;
+        current = selected_page(&target.pages(true).await?, page["id"].as_str())?;
         match target
             .send(
                 &current,
@@ -706,7 +720,7 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
         .is_null()
         .then_some("操作已送出，瀏覽器畫面尚未就緒；請重新擷取，不要重複執行剛才的操作。");
     let tabs: Vec<Value> = target
-        .pages()
+        .pages(true)
         .await?
         .into_iter()
         .map(|tab| json!({"id":tab["id"],"url":tab["url"],"title":tab["title"]}))
@@ -714,6 +728,77 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
     Ok(
         json!({"image":image,"url":current["url"],"title":current["title"],"tabId":current["id"],"tabs":tabs,"width":width,"height":height,"notice":notice}),
     )
+}
+
+#[cfg(test)]
+async fn fixture_server() -> (u16, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut data = [0; 4096];
+                let _ = stream.read(&mut data).await;
+                let body = "<title>Scoped browser fixture</title><input autofocus aria-label='test input'><button onclick='this.textContent=\"clicked\"'>Click</button>";
+                let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;
+            });
+        }
+    });
+    (port, server)
+}
+
+#[cfg(test)]
+async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
+    let page = selected_page(&target.pages(false).await?, Some(tab))?;
+    let setup = r#"document.body.replaceChildren();
+            document.body.style.height='3000px';
+            const field = document.createElement('input');
+            field.style.cssText='position:fixed;left:0;top:0;width:200px;height:60px';
+            field.onkeydown = event => document.title = event.key;
+            document.body.append(field);"#;
+    target
+        .send(&page, "Runtime.evaluate", json!({"expression":setup}))
+        .await?;
+    let dom = browser_action(target, "snapshot", json!({})).await?;
+    assert!(
+        dom["result"]["value"].as_str().unwrap().contains("INPUT"),
+        "{dom}"
+    );
+    browser_action(target, "click", json!({"x":50,"y":30,"inputOnly":true})).await?;
+    browser_action(
+        target,
+        "type",
+        json!({"text":"forwarded-input","inputOnly":true}),
+    )
+    .await?;
+    browser_action(target, "key", json!({"key":"Enter","inputOnly":true})).await?;
+    browser_action(target, "scroll", json!({"delta":360,"inputOnly":true})).await?;
+    let mut state = serde_json::Value::Null;
+    for _ in 0..20 {
+        let expression = "[document.activeElement.tagName, document.querySelector('input').value,document.title,scrollY]";
+        let response = target
+            .send(
+                &page,
+                "Runtime.evaluate",
+                json!({"expression":expression,"returnByValue":true}),
+            )
+            .await?;
+        state = response["result"]["value"].clone();
+        if state[3].as_f64().unwrap_or_default() > 0.0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(state[0], "INPUT", "{state}");
+    assert_eq!(state[1], "forwarded-input", "{state}");
+    assert_eq!(state[2], "Enter", "{state}");
+    assert!(state[3].as_f64().unwrap() > 0.0, "{state}");
+    let frame = browser_action(target, "screenshot", json!({})).await?;
+    assert_eq!(frame["tabId"], tab);
+    assert!(!frame["image"].as_str().unwrap().is_empty());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -735,21 +820,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "Requires local Chrome; uses only a synthetic loopback page"]
     async fn embedded_browser_navigates_types_and_shares_its_actual_frame() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         crate::install_rustls_crypto_provider();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = tokio::spawn(async move {
-            loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    let mut data = [0; 4096];
-                    let _ = stream.read(&mut data).await;
-                    let body = "<title>Scoped browser fixture</title><input autofocus aria-label='test input'><button onclick='this.textContent=\"clicked\"'>Click</button>";
-                    let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;
-                });
-            }
-        });
+        let (port, server) = fixture_server().await;
         let id = "test-browser-scoped";
         let operation = async {
             let discovery = endpoint(id).await?;
@@ -842,7 +914,11 @@ mod tests {
             )
             .await?;
             assert_eq!(value["result"]["value"], "native browser input");
-            Ok::<_, String>(())
+            verify_inputs(
+                Target::Embedded(browser.port),
+                frame["tabId"].as_str().unwrap(),
+            )
+            .await
         }
         .await;
         close(id).await;

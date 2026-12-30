@@ -323,44 +323,26 @@ mod tests {
             .await?;
         let tab = created["targetId"].as_str().unwrap();
         peer.attach(tab).await?;
-        let target = || Target::Shared(&peer, tab);
-        let setup = r#"document.body.style.height='3000px';
-            const field = document.createElement('input');
-            field.style.cssText='position:fixed;left:0;top:0;width:200px;height:60px';
-            field.onkeydown = event => document.title = event.key;
-            document.body.append(field);"#;
-        peer.send("Runtime.evaluate", json!({"expression":setup}))
-            .await?;
-        let dom = browser_action(target(), "snapshot", json!({})).await?;
-        assert!(
-            dom["result"]["value"].as_str().unwrap().contains("INPUT"),
-            "{dom}"
-        );
-        browser_action(target(), "click", json!({"x":50,"y":30,"inputOnly":true})).await?;
-        browser_action(
-            target(),
-            "type",
-            json!({"text":"forwarded-input","inputOnly":true}),
-        )
-        .await?;
-        browser_action(target(), "key", json!({"key":"Enter","inputOnly":true})).await?;
-        browser_action(target(), "scroll", json!({"delta":360,"inputOnly":true})).await?;
-        let mut state = serde_json::Value::Null;
-        for _ in 0..20 {
-            let response = peer.send("Runtime.evaluate",json!({"expression":"[document.activeElement.tagName, document.querySelector('input').value,document.title,scrollY]","returnByValue":true})).await?;
-            state = response["result"]["value"].clone();
-            if state[3].as_f64().unwrap_or_default() > 0.0 {
+        let target = Target::Shared(&peer, tab);
+        let (port, http) = super::super::fixture_server().await;
+        let url = format!("http://127.0.0.1:{port}/");
+        browser_action(target, "navigate", json!({"url":url})).await?;
+        for _ in 0..30 {
+            let dom = browser_action(target, "snapshot", json!({})).await?;
+            if dom["result"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("test input")
+            {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        assert_eq!(state[0], "INPUT", "{state}");
-        assert_eq!(state[1], "forwarded-input", "{state}");
-        assert_eq!(state[2], "Enter", "{state}");
-        assert!(state[3].as_f64().unwrap() > 0.0, "{state}");
-        let frame = browser_action(target(), "screenshot", json!({})).await?;
-        assert_eq!(frame["tabId"], tab);
-        assert!(!frame["image"].as_str().unwrap().is_empty());
+        assert!(peer.pages().await?.iter().any(|page| page["id"] == tab
+            && page["url"] == url
+            && page["title"] == "Scoped browser fixture"));
+        http.abort();
+        super::super::verify_inputs(target, tab).await?;
         drop(server);
         assert!(peer.pages().await.is_err());
         Ok(())
