@@ -12,6 +12,30 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(null)
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("can revoke the external browser while the assistant is working", async () => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  vi.mocked(invoke).mockImplementation(async (name, args) => {
+    if (name !== "chat_external_browser") return {};
+    return args && "action" in args && args.action === "grant";
+  });
+  const button = (title: string) => allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === title);
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy assistantTools={false} browserEnabled={false} onClose={() => {}} /></I18nProvider>));
+    expect(button("停止外部 CLI 存取")).toBeUndefined();
+    await act(async () => props(button("授權並複製設定")!).onClick());
+    expect(invoke).toHaveBeenCalledWith("chat_external_browser", { threadId: "t1", action: "grant" });
+    expect(props(button("停止外部 CLI 存取")!).disabled).toBe(false);
+    await act(async () => props(button("停止外部 CLI 存取")!).onClick());
+    expect(invoke).toHaveBeenCalledWith("chat_external_browser", { threadId: "t1", action: "revoke" });
+    expect(button("停止外部 CLI 存取")).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
 it("keeps browser controls usable during polling and ignores stale preview frames", async () => {
   const restore = installFakeStorage();
   const host = installHostDom();

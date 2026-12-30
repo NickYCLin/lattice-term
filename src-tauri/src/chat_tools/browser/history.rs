@@ -86,11 +86,9 @@ mod tests {
         let id = "browser-history-dispatch";
         for name in ["browser_type", "browser_history", "browser_clear_history"] {
             let request = json!({"method":"tools/call","params":{"name":name,"arguments":{"mode":"remote","text":"private-data"}}});
-            assert!(
-                crate::chat_tools::dispatch(id, std::path::Path::new("."), true, request)
-                    .await
-                    .is_err()
-            );
+            assert!(crate::chat_tools::dispatch(id, true, request)
+                .await
+                .is_err());
         }
         let entries = list(id);
         assert_eq!(entries.as_array().unwrap().len(), 1);

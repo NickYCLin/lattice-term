@@ -3965,6 +3965,7 @@ async fn run_chat_browser_action(
     ) {
         if action == "disconnect" {
             registry.close(thread_id)?;
+            crate::chat_tools::revoke_external(thread_id).await;
             crate::chat_tools::browser::routes::disconnect(thread_id).await;
             return Ok(crate::chat_tools::browser::routes::status(thread_id).await);
         }
@@ -4054,6 +4055,29 @@ async fn chat_image_generate(
     crate::chat_tools::images::generate(&thread_id, &root, serde_json::json!({"prompt":prompt}))
         .await
 }
+#[tauri::command]
+async fn chat_external_browser(
+    app: AppHandle,
+    thread_id: String,
+    action: String,
+    clipboard: State<'_, Arc<SensitiveClipboard>>,
+) -> Result<bool, String> {
+    crate::chat_tools::checked_id(&thread_id)?;
+    match action.as_str() {
+        "grant" => {
+            let config = crate::chat_tools::external_config(&thread_id).await?;
+            if let Err(error) = sensitive_clipboard_copy(app, config, Some(30), clipboard).await {
+                crate::chat_tools::revoke_external(&thread_id).await;
+                return Err(error);
+            }
+        }
+        "revoke" => crate::chat_tools::revoke_external(&thread_id).await,
+        "status" => (),
+        _ => return Err("不支援的外部瀏覽器操作。".into()),
+    }
+    Ok(crate::chat_tools::external_active(&thread_id).await)
+}
+
 #[tauri::command]
 async fn chat_tools_status(thread_id: String) -> Result<serde_json::Value, String> {
     crate::chat_tools::checked_id(&thread_id)?;
@@ -6872,6 +6896,7 @@ pub fn run() {
             chat_computer_action,
             chat_image_configure,
             chat_image_generate,
+            chat_external_browser,
             chat_tools_status,
             chat_artifact_read,
             git_worktrees,
