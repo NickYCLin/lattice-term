@@ -68,15 +68,17 @@ impl Drop for Gateway {
     }
 }
 
+pub(crate) fn direct_ssh(profile: &ConnectionProfile) -> bool {
+    profile.protocol == Protocol::Ssh
+        && profile.jump_profile_id.is_none()
+        && profile.retired_to.is_none()
+}
+
 pub fn validate_gateway(
     target: &ConnectionProfile,
     gateway: &ConnectionProfile,
 ) -> Result<(), String> {
-    if gateway.protocol != Protocol::Ssh
-        || gateway.id == target.id
-        || gateway.jump_profile_id.is_some()
-        || gateway.retired_to.is_some()
-    {
+    if !direct_ssh(gateway) || gateway.id == target.id {
         return Err(
             "jump:profile:Select an existing direct SSH connection as the jump host.".into(),
         );
@@ -133,7 +135,7 @@ pub async fn authenticate_gateway(
 pub async fn from_app(
     app: &tauri::AppHandle,
     target: &ConnectionProfile,
-    mut request: JumpRequest,
+    request: JumpRequest,
 ) -> Result<Gateway, String> {
     let gateway = {
         let storage = app.state::<crate::AppStorage>();
@@ -151,6 +153,39 @@ pub async fn from_app(
             .ok_or("jump:profile:The jump host was removed.")?
     };
     validate_gateway(target, &gateway)?;
+    authenticate_from_app(app, gateway, request).await
+}
+
+pub(crate) async fn saved_direct(
+    app: &tauri::AppHandle,
+    profile_id: &str,
+) -> Result<Gateway, String> {
+    let gateway = app
+        .state::<crate::AppStorage>()
+        .lock()
+        .map_err(|_| "無法讀取主機設定。")?
+        .get_profile(profile_id)
+        .map_err(|_| "無法讀取主機設定。")?
+        .filter(direct_ssh)
+        .ok_or("請重新選取直連 SSH 主機。")?;
+    authenticate_from_app(
+        app,
+        gateway,
+        JumpRequest {
+            profile_id: profile_id.into(),
+            auth: None,
+            use_saved_password: true,
+            remember_password: false,
+        },
+    )
+    .await
+}
+
+async fn authenticate_from_app(
+    app: &tauri::AppHandle,
+    gateway: ConnectionProfile,
+    mut request: JumpRequest,
+) -> Result<Gateway, String> {
     if request.profile_id != gateway.id {
         return Err("jump:profile:The selected jump host changed; reopen the connection.".into());
     }

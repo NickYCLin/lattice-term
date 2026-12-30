@@ -3923,12 +3923,18 @@ async fn chat_session_browser_enabled(thread_id: String, enabled: bool) -> Resul
 }
 #[tauri::command]
 async fn chat_browser_action(
+    app: tauri::AppHandle,
     thread_id: String,
     action: String,
     args: serde_json::Value,
     registry: State<'_, Arc<crate::agent_chat::AgentChatRegistry>>,
 ) -> Result<serde_json::Value, String> {
     crate::chat_tools::checked_id(&thread_id)?;
+    if action == "ssh_profiles" {
+        let profiles = list_connection_profiles(app.state())?.into_iter().filter(crate::jump::direct_ssh)
+            .map(|profile| serde_json::json!({"id":profile.id,"name":profile.name,"group":profile.group})).collect();
+        return Ok(serde_json::Value::Array(profiles));
+    }
     if action == "cancel_discovery" {
         crate::chat_tools::browser::routes::cancel_discovery(&thread_id).await;
         return Ok(serde_json::Value::Null);
@@ -3946,7 +3952,8 @@ async fn chat_browser_action(
             registry.close(&thread_id)?;
         }
         let result =
-            crate::chat_tools::browser::routes::configure(&thread_id, &action, &args).await?;
+            crate::chat_tools::browser::routes::configure(Some(&app), &thread_id, &action, &args)
+                .await?;
         if action == "attach" {
             registry.close(&thread_id)?;
         }

@@ -2,15 +2,19 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{net::TcpStream, sync::Mutex, time::timeout};
-use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
+
+trait BrowserStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> BrowserStream for Stream {}
 
 struct Connection {
-    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    socket: WebSocketStream<Box<dyn BrowserStream>>,
     sequence: u64,
 }
 pub(super) struct Peer {
     connection: Mutex<Connection>,
     session: Option<String>,
+    _gateway: Option<crate::jump::Gateway>,
 }
 
 fn profile_endpoint(product: &str) -> Result<String, String> {
@@ -57,24 +61,99 @@ fn parse_endpoint(contents: &str) -> Result<String, String> {
     }
     Ok(format!("ws://127.0.0.1:{port}{path}"))
 }
-impl Peer {
-    pub(super) async fn connect(args: &Value) -> Result<Self, String> {
-        if let Some(product) = args["product"].as_str().filter(|_| args["mode"] == "local") {
-            return Self::open(profile_endpoint(product)?).await;
+async fn ssh_version(stream: impl BrowserStream) -> Result<Vec<u8>, String> {
+    use http_body_util::{BodyExt, Empty, Limited};
+    use hyper::body::Bytes;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|_| "無法建立偵錯連線。")?;
+    let request = hyper::Request::get("/json/version")
+        .header("Host", "127.0.0.1:9222")
+        .body(Empty::<Bytes>::new())
+        .map_err(|_| "無效的偵錯請求。")?;
+    let exchange = async {
+        let response = sender
+            .send_request(request)
+            .await
+            .map_err(|_| "遠端未回應偵錯請求。")?;
+        if !response.status().is_success() {
+            return Err("遠端未啟用瀏覽器偵錯。".into());
         }
-        let port = super::routes::port(args)?;
-        let info: Value = serde_json::from_slice(&super::discovery(port, "version").await?)
-            .map_err(|_| "此連接埠不是瀏覽器 CDP。")?;
-        let address = reqwest::Url::parse(
-            info["webSocketDebuggerUrl"]
-                .as_str()
-                .ok_or("沒有瀏覽器連線。")?,
-        )
-        .map_err(|_| "錯誤的瀏覽器位址。")?;
-        Self::open(parse_endpoint(&format!("{port}\n{}", address.path()))?).await
+        Limited::new(response.into_body(), 256 * 1024)
+            .collect()
+            .await
+            .map(|body| body.to_bytes().to_vec())
+            .map_err(|_| "無效或過大的偵錯回應。".into())
+    };
+    tokio::pin!(exchange);
+    tokio::select! {
+        result = &mut exchange => result,
+        _ = connection => exchange.await,
     }
-    pub(super) async fn open(address: String) -> Result<Self, String> {
-        let (socket, _) = timeout(Duration::from_secs(45), connect_async(address))
+}
+
+impl Peer {
+    pub(super) async fn connect(
+        app: Option<&tauri::AppHandle>,
+        args: &Value,
+    ) -> Result<Self, String> {
+        let gateway = if !args["profileId"].is_null() {
+            if args["mode"] != "remote" || !args["port"].is_null() || !args["product"].is_null() {
+                return Err("SSH 主機不可與其他連線方式混用。".into());
+            }
+            let profile = args["profileId"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or("請選擇 SSH 主機。")?;
+            Some(crate::jump::saved_direct(app.ok_or("需要桌面授權。")?, profile).await?)
+        } else {
+            None
+        };
+        let (address, port) =
+            if let Some(product) = args["product"].as_str().filter(|_| args["mode"] == "local") {
+                let address = profile_endpoint(product)?;
+                let port = reqwest::Url::parse(&address)
+                    .ok()
+                    .and_then(|parsed| parsed.port())
+                    .ok_or("無效的連接埠。")?;
+                (address, port)
+            } else {
+                let (port, bytes) = if let Some(host) = &gateway {
+                    let stream = host.stream("127.0.0.1", 9222).await?;
+                    (
+                        9222,
+                        timeout(Duration::from_secs(10), ssh_version(stream))
+                            .await
+                            .map_err(|_| "遠端偵錯連線逾時。")??,
+                    )
+                } else {
+                    let port = super::routes::port(args)?;
+                    (port, super::discovery(port, "version").await?)
+                };
+                let info: Value =
+                    serde_json::from_slice(&bytes).map_err(|_| "此連接埠不是瀏覽器 CDP。")?;
+                let address = reqwest::Url::parse(
+                    info["webSocketDebuggerUrl"]
+                        .as_str()
+                        .ok_or("沒有瀏覽器連線。")?,
+                )
+                .map_err(|_| "錯誤的瀏覽器位址。")?;
+                (
+                    parse_endpoint(&format!("{port}\n{}", address.path()))?,
+                    port,
+                )
+            };
+        let stream: Box<dyn BrowserStream> = if let Some(host) = &gateway {
+            Box::new(host.stream("127.0.0.1", port).await?)
+        } else {
+            Box::new(
+                TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .map_err(|_| "無法連接瀏覽器。")?,
+            )
+        };
+        let (socket, _) = timeout(Duration::from_secs(45), client_async(address, stream))
             .await
             .map_err(|_| "等待瀏覽器核准逾時。")?
             .map_err(|_| "無法連接，請確認瀏覽器已允許遠端偵錯。")?;
@@ -84,6 +163,7 @@ impl Peer {
                 sequence: 0,
             }),
             session: None,
+            _gateway: gateway,
         })
     }
     async fn call(
@@ -155,6 +235,24 @@ impl Peer {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn forwarded_discovery_reads_only_version_and_rejects_redirects() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for status in ["200 OK", "302 Found"] {
+            let (client, mut server) = tokio::io::duplex(1024);
+            let handler = async move {
+                let mut request = [0; 512];
+                let size = server.read(&mut request).await.unwrap();
+                let headers = String::from_utf8_lossy(&request[..size]).to_lowercase();
+                assert!(headers.starts_with("get /json/version http/1.1\r\n"));
+                assert!(headers.contains("host: 127.0.0.1:9222"));
+                server.write_all(format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}").as_bytes()).await.unwrap();
+            };
+            let (response, ()) = tokio::join!(super::ssh_version(client), handler);
+            assert_eq!(response.is_ok(), status == "200 OK");
+        }
+    }
+
     #[test]
     fn endpoints_stay_on_loopback() {
         assert_eq!(

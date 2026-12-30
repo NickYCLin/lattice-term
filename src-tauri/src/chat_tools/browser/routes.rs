@@ -121,7 +121,12 @@ pub async fn cancel_discovery(id: &str) {
         session.lock().await.pending = None;
     }
 }
-pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, String> {
+pub async fn configure(
+    app: Option<&tauri::AppHandle>,
+    id: &str,
+    action: &str,
+    args: &Value,
+) -> Result<Value, String> {
     super::super::checked_id(id)?;
     let mode = args["mode"].as_str().ok_or("缺少瀏覽器模式。")?;
     if action == "select" {
@@ -152,12 +157,12 @@ pub async fn configure(id: &str, action: &str, args: &Value) -> Result<Value, St
         }
         routes.grants[index].source.clone()
     } else {
-        json!({"mode":mode,"product":args["product"],"port":args["port"]})
+        json!({"mode":mode,"product":args["product"],"port":args["port"],"profileId":args["profileId"]})
     };
     let pending =
         if matches!(action, "discover" | "rediscover") && matches!(mode, "local" | "remote") {
             cancel_discovery(id).await;
-            let peer = Peer::connect(&source).await?;
+            let peer = Peer::connect(app, &source).await?;
             let choices: Vec<_> = peer.pages().await?.into_iter().filter(shareable).collect();
             if choices.is_empty() {
                 return Err("沒有可分享的網頁，請先開啟 HTTP 或 HTTPS 分頁。".into());
@@ -392,11 +397,11 @@ mod tests {
             .unwrap()?;
         let id = "route-test";
         let args = json!({"mode":"local","port":browser.port});
-        let pages = configure(id, "discover", &args).await?;
+        let pages = configure(None, id, "discover", &args).await?;
         let first = &pages[0];
         let grant =
             json!({"mode":"local","port":browser.port,"tabId":first["id"],"url":first["url"]});
-        configure(id, "attach", &grant).await?;
+        configure(None, id, "attach", &grant).await?;
         assert!(super::super::endpoint(id).await.is_err());
         assert!(select("another", &args).await.is_err());
         let other = browser_action(Target::Embedded(browser.port), "new_tab", json!({})).await?;
@@ -408,22 +413,22 @@ mod tests {
             .is_err());
         assert!(run(id, "close_tab", &json!({})).await.is_err());
         let second = json!({"mode":"local","tabId":other["tabId"],"url":other["url"]});
-        configure(id, "rediscover", &grant).await?;
-        let shared = configure(id, "attach", &second).await?;
+        configure(None, id, "rediscover", &grant).await?;
+        let shared = configure(None, id, "attach", &second).await?;
         assert_eq!(shared["pages"].as_array().unwrap().len(), 2);
         assert!(select(id, &args).await.is_err());
         assert_eq!(select(id, &grant).await?["tabId"], first["id"]);
         assert!(run(id, "snapshot", &second).await.is_err());
         assert_eq!(
-            configure(id, "revoke", &second).await?["tabId"],
+            configure(None, id, "revoke", &second).await?["tabId"],
             first["id"]
         );
         assert!(select(id, &second).await.is_err());
         let mut remote = grant.clone();
         remote["mode"] = json!("remote");
         remote["tabId"] = other["tabId"].clone();
-        configure(id, "discover", &remote).await?;
-        configure(id, "attach", &remote).await?;
+        configure(None, id, "discover", &remote).await?;
+        configure(None, id, "attach", &remote).await?;
         assert_eq!(super::super::preview(id).await?["tabId"], other["tabId"]);
         assert!(run(id, "navigate", &grant).await.is_err());
         select(id, &args).await?;
@@ -432,12 +437,12 @@ mod tests {
         assert_eq!(super::super::preview(id).await?["disconnected"], true);
         let mut reconnect = grant.clone();
         reconnect["replace"] = json!(true);
-        configure(id, "rediscover", &reconnect).await?;
-        let restored = configure(id, "attach", &second).await?;
+        configure(None, id, "rediscover", &reconnect).await?;
+        let restored = configure(None, id, "attach", &second).await?;
         assert_eq!(restored["pages"].as_array().unwrap().len(), 2);
         assert!(select(id, &grant).await.is_err());
         assert_eq!(super::super::preview(id).await?["tabId"], other["tabId"]);
-        let remaining = configure(id, "revoke", &second).await?;
+        let remaining = configure(None, id, "revoke", &second).await?;
         assert_eq!(remaining["active"], "embedded");
         assert_eq!(remaining["available"], json!(["embedded", "remote"]));
         disconnect(id).await;
