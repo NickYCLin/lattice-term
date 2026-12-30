@@ -4,6 +4,31 @@
 
 ---
 
+## [2026.12.30](https://github.com/NickYCLin/lattice-term/compare/v2026.12.29...v2026.12.30) (2026-12-30)
+
+
+### 🚀 新增功能
+
+* **browser:** 依分頁管理對話授權與重連 ([1c22435](https://github.com/NickYCLin/lattice-term/commit/1c22435250021ef7dfbb25791a99ddaab872425b))
+* **browser:** 依對話顯示手動與原生 MCP 操作歷程 ([3ee078c](https://github.com/NickYCLin/lattice-term/commit/3ee078c65863268827963c8fe30ca4481ef99d05))
+* **browser:** 讓外部 CLI 以限時授權使用瀏覽器 MCP ([2740770](https://github.com/NickYCLin/lattice-term/commit/2740770d6e4f9de83c8220729fed71a4d2cf946c))
+* **browser:** 讓對話切換已授權的瀏覽器目標 ([af1aec3](https://github.com/NickYCLin/lattice-term/commit/af1aec3ce655f881b3ad7ebb7b71624c60df9738))
+* **browser:** 讓對話助理經本人選檔後上傳或另存網頁檔案 ([7e10ee5](https://github.com/NickYCLin/lattice-term/commit/7e10ee524c028b2eae69fa354f22e8cd07f38be4))
+* **browser:** 讓沙盒 Edge 直接讀取與操作指定分頁 ([c2f8bb3](https://github.com/NickYCLin/lattice-term/commit/c2f8bb3fd32f3c4acea6d191e8c685d4b691037a))
+* **browser:** 透過已驗證的 SSH 主機直連遠端瀏覽器 ([05f8c51](https://github.com/NickYCLin/lattice-term/commit/05f8c517645a5f006a75763bcbdbfaa751eac7a0))
+* **chat:** 列出分享分頁並提供逐頁解除與重新選頁 ([5ab503b](https://github.com/NickYCLin/lattice-term/commit/5ab503bfb1ae465c5f0218acf39d8b9e725dc13a))
+* **chat:** 加入 SSH 主機選擇與本機瀏覽器連線引導 ([8042798](https://github.com/NickYCLin/lattice-term/commit/80427986199a0de4403287b4330906e130839e07))
+* **chat:** 加入瀏覽器目標選擇與中斷分享操作 ([9acdcad](https://github.com/NickYCLin/lattice-term/commit/9acdcadb287aa7c8e2df767055d1d3080817f067))
+* **chat:** 讓 Gemini CLI 對話按需啟用瀏覽器工具 ([657d9af](https://github.com/NickYCLin/lattice-term/commit/657d9af92c51a1b40a7c878ce0ef36e6ca55c17c))
+
+
+### 🛠️ 問題修正
+
+* **browser:** 回收取消或逾時後的空連線名額 ([66c51b0](https://github.com/NickYCLin/lattice-term/commit/66c51b068bb69389a9be11b8b9d50ba9c77d69a2))
+* **browser:** 避免導覽時把暫時空白的網址誤判為無法分享 ([55ea399](https://github.com/NickYCLin/lattice-term/commit/55ea3994879e56094b12fd2e07f2acc165aa7989))
+* **chat:** 助理執行期間仍可中斷瀏覽器分享 ([c444eb8](https://github.com/NickYCLin/lattice-term/commit/c444eb80d529b134653c45b838b05780dd17983b))
+* **deps-dev:** 更新 minimatch 修補發布工具的相依套件漏洞 ([#480](https://github.com/NickYCLin/lattice-term/issues/480)) ([315624f](https://github.com/NickYCLin/lattice-term/commit/315624f4054d02a64c022cb82546e1140bddae9b))
+
 ## [2026.12.29](https://github.com/NickYCLin/lattice-term/compare/v2026.12.26...v2026.12.29) (2026-12-29)
 
 
