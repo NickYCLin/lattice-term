@@ -4,6 +4,20 @@
 
 ---
 
+## [2026.12.31](https://github.com/NickYCLin/lattice-term/compare/v2026.12.30...v2026.12.31) (2026-12-30)
+
+
+### 🚀 新增功能
+
+* **browser:** 讓使用者手動將已分享的分頁移到前景 ([267ac21](https://github.com/NickYCLin/lattice-term/commit/267ac216372cddc7b03c35141c7357d0c5314bf2))
+* **browser:** 讓網頁畫布接收滑鼠拖曳與鍵盤組合鍵 ([88f5df9](https://github.com/NickYCLin/lattice-term/commit/88f5df995f63deba82f2d2033f33bbabca491ca0))
+
+
+### 🛠️ 問題修正
+
+* **browser:** 補齊網頁畫布的標點按鍵與滑鼠組合操作 ([660e3da](https://github.com/NickYCLin/lattice-term/commit/660e3da2cc2f51d2985d421331242da66f7ccdc9))
+* **chat:** 從沙盒引導使用者分享既有瀏覽器分頁 ([70479ad](https://github.com/NickYCLin/lattice-term/commit/70479ad3fdf07f8d0363f81fe7fb0bb0c1d37ab0))
+
 ## [2026.12.30](https://github.com/NickYCLin/lattice-term/compare/v2026.12.29...v2026.12.30) (2026-12-30)
 
 
