@@ -309,7 +309,7 @@ async fn dispatch(
             ("Check this first for an existing Chrome, Edge or WebRDP tab. Only shared tabs are listed. Use browser_select for the requested tab, then browser_screenshot and browser input, not computer tools.", json!(["embedded", "local", "remote", "sandbox"]))
         };
         {
-            for (name, description, properties, required) in [
+            for (name, description, mut properties, required) in [
                 (
                     "browser_targets", targets_description, json!({}), vec![],
                 ),
@@ -360,7 +360,7 @@ async fn dispatch(
                 ),
                 (
                     "browser_key",
-                    "Press a letter, digit, F1-F12, Space, Enter, Tab, Escape, Backspace, Insert, Delete, Home, End, PageUp, PageDown or Arrow key. Use for canvases instead of browser_type. Optional ctrl, alt, shift.",
+                    "Press a printable ASCII character (US layout), F1-F12, Space, Enter, Tab, Escape, Backspace, Insert, Delete, Home, End, PageUp, PageDown or Arrow key. Use for canvases instead of browser_type. Optional ctrl, alt, shift.",
                     json!({"key":{"type":"string"},"ctrl":{"type":"boolean"},"alt":{"type":"boolean"},"shift":{"type":"boolean"}}),
                     vec!["key"],
                 ),
@@ -371,6 +371,11 @@ async fn dispatch(
                     vec!["delta"],
                 ),
             ] {
+                if matches!(name, "browser_click" | "browser_drag" | "browser_move" | "browser_scroll") {
+                    for modifier in ["ctrl", "alt", "shift"] {
+                        properties[modifier] = json!({"type":"boolean"});
+                    }
+                }
                 tools.push(tool(name, description, properties, &required));
             }
         }

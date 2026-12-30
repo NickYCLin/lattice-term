@@ -10,6 +10,10 @@ interface BrowserTab { id: string; url: string; title: string }
 interface Frame { disconnected?: boolean; route?: Targets; notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
 const browserKeys = new Set(["Insert", "Enter", "Tab", "Escape", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
+function modifiers(event: Pick<MouseEvent, "ctrlKey" | "altKey" | "shiftKey">) {
+  return { ...(event.ctrlKey && { ctrl: true }), ...(event.altKey && { alt: true }), ...(event.shiftKey && { shift: true }) };
+}
+
 function browserPoint(image: HTMLImageElement, frame: Frame, clientX: number, clientY: number) {
   const rect = image.getBoundingClientRect();
   if (!rect.width || !rect.height || !frame.width || !frame.height) return;
@@ -38,7 +42,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const [working, setWorking] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [browserImage, setBrowserImage] = useState<HTMLImageElement | null>(null);
-  const dragStart = useRef<{ x: number; y: number; tabId: string; pointerId: number } | null>(null);
+  const dragStart = useRef<{ x: number; y: number; tabId: string; pointerId: number; button: string; modifiers: ReturnType<typeof modifiers> } | null>(null);
   const pointerTab = useRef<string | null>(null);
   const dragged = useRef(false);
   const lastHover = useRef(0);
@@ -104,7 +108,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     event.preventDefault();
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.height : 1;
     const limit = (delta: number) => Math.max(-2400, Math.min(2400, delta * scale));
-    queueBrowserInput("scroll", { ...point, delta: limit(event.deltaY), deltaX: limit(event.deltaX) });
+    queueBrowserInput("scroll", { ...point, ...modifiers(event), delta: limit(event.deltaY), deltaX: limit(event.deltaX) });
   };
   useEffect(() => {
     if (!browserImage) return;
@@ -121,20 +125,21 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
       dragged.current = false;
       pointerTab.current = frame.tabId;
       event.currentTarget.focus();
-      if (event.button !== 0) return;
+      const button = ["left", "middle", "right"][event.button];
+      if (!button) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      dragStart.current = { ...point, tabId: frame.tabId, pointerId: event.pointerId };
+      dragStart.current = { ...point, tabId: frame.tabId, pointerId: event.pointerId, button, modifiers: modifiers(event) };
     } else if (event.type === "pointerup") {
       const start = dragStart.current;
       dragStart.current = null;
       if (!start || start.pointerId !== event.pointerId || start.tabId !== frame.tabId) return;
       if (Math.hypot(point.x - start.x, point.y - start.y) >= 5) {
         dragged.current = true;
-        queueBrowserInput("drag", { x: start.x, y: start.y, toX: point.x, toY: point.y });
+        queueBrowserInput("drag", { button: start.button, ...start.modifiers, x: start.x, y: start.y, toX: point.x, toY: point.y });
       }
     } else if (!event.buttons && !pendingInput.current && performance.now() - lastHover.current >= 150) {
       lastHover.current = performance.now();
-      queueBrowserInput("move", point);
+      queueBrowserInput("move", { ...point, ...modifiers(event) });
     }
   }
 
@@ -144,16 +149,16 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     const point = browserPoint(event.currentTarget, frame, event.clientX, event.clientY);
     if (!point) return;
     const button = ["left", "middle", "right"][event.button];
-    queueBrowserInput("click", { ...point, button, ...(event.detail === 2 ? { secondClick: true } : {}) });
+    queueBrowserInput("click", { ...point, ...modifiers(event), button, ...(event.detail === 2 ? { secondClick: true } : {}) });
   }
 
   function keyBrowser(event: KeyboardEvent<HTMLImageElement>) {
     if (unavailable || event.nativeEvent.isComposing || event.metaKey || (event.key === "Tab" && event.shiftKey)) return;
     if (event.ctrlKey && event.key.toLowerCase() === "v") return;
-    if (browserKeys.has(event.key) || /^(?:[a-zA-Z0-9 ]|F(?:[1-9]|1[0-2]))$/.test(event.key)) {
+    if (browserKeys.has(event.key) || /^(?:[ -~]|F(?:[1-9]|1[0-2]))$/.test(event.key)) {
       event.preventDefault();
       event.stopPropagation();
-      queueBrowserInput("key", { key: event.key, ...(event.ctrlKey && { ctrl: true }), ...(event.altKey && { alt: true }), ...(event.shiftKey && { shift: true }) });
+      queueBrowserInput("key", { key: event.key, ...modifiers(event) });
     } else if (!event.ctrlKey && !event.altKey && [...event.key].length === 1) {
       event.preventDefault();
       queueBrowserInput("type", { text: event.key });

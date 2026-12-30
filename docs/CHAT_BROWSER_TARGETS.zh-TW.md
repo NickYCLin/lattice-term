@@ -8,6 +8,8 @@
 
 對畫布型網頁，請先用 browser_snapshot 查看 visibility、focused、activeTag 和 surfaces（畫布、影片、框架的位置與尺寸），再比對 browser_screenshot。黑畫面不能單憑截圖判定斷線；先確認本人在同一分頁是否也看到黑畫面。經同意後可用 browser_click 聚焦，browser_key 逐鍵輸入，browser_move 移動、browser_drag 拖曳，或以 browser_click 的 count=2 雙擊。browser_type 只插入文字。
 
+預覽可用左、中、右鍵拖曳，放開時一次送出。點擊、移動、拖曳與捲動會帶上 Ctrl、Alt、Shift 狀態（預覽保留 Ctrl＋滾輪給本機縮放），MCP 可傳入 ctrl、alt、shift。browser_key 依美式鍵盤配置送出可列印 ASCII 字元，例如 ? 會送出 Shift＋斜線；不需要 Shift 的快捷鍵請用小寫。中文等文字仍走文字插入，畫布不一定接收。
+
 - **內建**：預設使用獨立設定檔，可新增、切換、關閉分頁。
 - **本機**：先在 Chrome 或 Edge 啟用遠端偵錯。按瀏覽器名稱尋找標準設定檔的偵錯端點，或輸入本機 CDP 連接埠。若瀏覽器要求確認，請在瀏覽器內同意。選「分享此分頁」才會授權助理；清單兩分鐘後失效。
 - **沙盒 Edge**：Windows 上先啟用沙盒電腦工具，再選沙盒 Edge。每個對話在應用程式專用沙盒內啟動獨立暫存設定檔，僅操作指定分頁，可讀取 DOM 快照、擷取分頁畫面及輸入。偵錯連接埠僅在沙盒內連線。分頁關閉或連線失效時，撤銷後再選沙盒 Edge，不會改用桌面或主機瀏覽器。不同設定檔共用同一個沙盒作業系統，並非獨立虛擬機。

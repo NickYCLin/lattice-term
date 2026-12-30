@@ -1,6 +1,12 @@
 use super::coordinate;
 use serde_json::{json, Value};
 
+pub(super) fn pointer_modifiers(args: &Value) -> u8 {
+    u8::from(args["alt"] == true)
+        | (u8::from(args["ctrl"] == true) << 1)
+        | (u8::from(args["shift"] == true) << 3)
+}
+
 pub(super) fn mouse(
     action: &str,
     args: &Value,
@@ -15,7 +21,9 @@ pub(super) fn mouse(
         Some(Some("middle")) => ("middle", 4),
         _ => return Err("不支援的滑鼠按鈕。".into()),
     };
-    let mut events = vec![json!({"type":"mouseMoved","x":left,"y":top,"buttons":0})];
+    let modifiers = pointer_modifiers(args);
+    let mut events =
+        vec![json!({"type":"mouseMoved","x":left,"y":top,"buttons":0,"modifiers":modifiers})];
     if action == "move" {
         return Ok(events);
     }
@@ -47,8 +55,35 @@ pub(super) fn mouse(
         }
         events.push(json!({"type":"mouseReleased","x":end_x,"y":end_y,"button":button,"buttons":0,"clickCount":index}));
     }
+    for event in events.iter_mut().skip(1) {
+        event["modifiers"] = json!(modifiers);
+    }
     Ok(events)
 }
+
+const US_KEYS: &[(&str, &str, &str, u32)] = &[
+    ("1", "!", "Digit1", 49),
+    ("2", "@", "Digit2", 50),
+    ("3", "#", "Digit3", 51),
+    ("4", "$", "Digit4", 52),
+    ("5", "%", "Digit5", 53),
+    ("6", "^", "Digit6", 54),
+    ("7", "&", "Digit7", 55),
+    ("8", "*", "Digit8", 56),
+    ("9", "(", "Digit9", 57),
+    ("0", ")", "Digit0", 48),
+    ("-", "_", "Minus", 189),
+    ("=", "+", "Equal", 187),
+    ("[", "{", "BracketLeft", 219),
+    ("]", "}", "BracketRight", 221),
+    ("\\", "|", "Backslash", 220),
+    (";", ":", "Semicolon", 186),
+    ("'", "\"", "Quote", 222),
+    (",", "<", "Comma", 188),
+    (".", ">", "Period", 190),
+    ("/", "?", "Slash", 191),
+    ("`", "~", "Backquote", 192),
+];
 
 fn key_info(key: &str) -> Option<(String, u32)> {
     let number = match key {
@@ -71,8 +106,6 @@ fn key_info(key: &str) -> Option<(String, u32)> {
             let letter = key.as_bytes()[0].to_ascii_uppercase();
             let prefix = if letter.is_ascii_alphabetic() {
                 "Key"
-            } else if letter.is_ascii_digit() {
-                "Digit"
             } else {
                 return None;
             };
@@ -97,7 +130,26 @@ pub(super) fn keys(args: &Value) -> Result<Vec<Value>, String> {
     {
         return Err("請改用預覽貼上純文字。".into());
     }
-    let (code, number) = key_info(key).ok_or("這個按鍵尚未支援。")?;
+    let (key, code, number, shift) = if let Some(&(plain, shifted, code, number)) = US_KEYS
+        .iter()
+        .find(|&&(plain, shifted, _, _)| key == plain || key == shifted)
+    {
+        let shift = args["shift"] == true || key == shifted;
+        (
+            if shift { shifted } else { plain },
+            code.to_owned(),
+            number,
+            shift,
+        )
+    } else {
+        let (code, number) = key_info(key).ok_or("這個按鍵尚未支援。")?;
+        (
+            key,
+            code,
+            number,
+            key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase(),
+        )
+    };
     let mut events = Vec::new();
     let mut releases = Vec::new();
     let mut mask = 0;
@@ -106,9 +158,7 @@ pub(super) fn keys(args: &Value) -> Result<Vec<Value>, String> {
         ("alt", "Alt", 1, 18),
         ("shift", "Shift", 8, 16),
     ] {
-        if args[name] == true
-            || (name == "shift" && key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase())
-        {
+        if args[name] == true || (name == "shift" && shift) {
             let mut event = json!({"type":"rawKeyDown","key":label,"code":format!("{label}Left"),"windowsVirtualKeyCode":value,"modifiers":mask|bit,"location":1});
             events.push(event.clone());
             event["type"] = json!("keyUp");
@@ -140,6 +190,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn symbols_use_physical_codes_and_shift() {
+        for symbol in b' '..=b'~' {
+            let key = (symbol as char).to_string();
+            let events = keys(&json!({"key":key})).unwrap();
+            assert_eq!(events[events.len() / 2 - 1]["text"], key);
+            assert_eq!(events.last().unwrap()["modifiers"], 0);
+        }
+        let events = keys(&json!({"key":"?"})).unwrap();
+        assert_eq!(events[1]["code"], "Slash");
+        assert_eq!(events[1]["modifiers"], 8);
+        assert_eq!(
+            keys(&json!({"key":"2","shift":true})).unwrap()[1]["text"],
+            "@"
+        );
+    }
+
+    #[test]
     fn chords_release_in_reverse_and_do_not_insert_shortcut_text() {
         let events = keys(&json!({"key":"a","ctrl":true,"shift":true})).unwrap();
         assert_eq!(events.len(), 6);
@@ -158,7 +225,10 @@ mod tests {
         let mut args = json!({"x":4,"y":2,"toX":100,"toY":3,"button":"right"});
         assert!(mouse("drag", &args, 100, 50).is_err());
         args["toX"] = json!(60);
+        args["shift"] = json!(true);
+        args["ctrl"] = json!(true);
         let events = mouse("drag", &args, 100, 50).unwrap();
+        assert!(events.iter().all(|event| event["modifiers"] == 10));
         assert_eq!(events[2]["buttons"], 2);
         assert_eq!(events.last().unwrap()["x"], 60.0);
         assert_eq!(events.last().unwrap()["buttons"], 0);

@@ -677,7 +677,7 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
             };
             send(
                 "Input.dispatchMouseEvent",
-                json!({"type":"mouseWheel","x":x,"y":y,"deltaX":delta_x,"deltaY":delta}),
+                json!({"type":"mouseWheel","modifiers":input::pointer_modifiers(&args),"x":x,"y":y,"deltaX":delta_x,"deltaY":delta}),
             )
             .await?;
         }
@@ -756,7 +756,7 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
             field.style.cssText='position:fixed;left:0;top:0;width:200px;height:60px';
             field.onkeyup = event => { if (event.code === 'KeyB') field.dataset.key = event.key; };
             field.ondblclick = () => field.dataset.double = 'yes';
-            field.onmousemove = event => { if (event.buttons === 1) field.dataset.drag = 'yes'; };
+            field.onmousemove = event => { if (event.buttons === 1 && event.shiftKey) field.dataset.drag = 'yes'; };
             field.onkeydown = event => { document.title = event.key; if (event.ctrlKey && event.code === 'KeyA') field.dataset.chord = 'yes'; };
             document.body.append(field,document.createElement('canvas'));"#;
     target
@@ -765,7 +765,7 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
     browser_action(
         target,
         "drag",
-        json!({"x":8,"y":20,"toX":90,"toY":20,"inputOnly":true}),
+        json!({"x":8,"y":20,"toX":90,"toY":20,"shift":true,"inputOnly":true}),
     )
     .await?;
     let dom = browser_action(target, "snapshot", json!({})).await?;
@@ -794,6 +794,7 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
     .await?;
     browser_action(target, "key", json!({"key":"End","inputOnly":true})).await?;
     browser_action(target, "key", json!({"key":"b","inputOnly":true})).await?;
+    browser_action(target, "key", json!({"key":"?","inputOnly":true})).await?;
     browser_action(target, "key", json!({"key":"Enter","inputOnly":true})).await?;
     browser_action(target, "scroll", json!({"delta":360,"inputOnly":true})).await?;
     let mut state = serde_json::Value::Null;
@@ -813,7 +814,7 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(state[0], "INPUT", "{state}");
-    assert_eq!(state[1], "forwarded-inputb", "{state}");
+    assert_eq!(state[1], "forwarded-inputb?", "{state}");
     assert_eq!(state[4], "b", "{state}");
     assert_eq!(state[5], "yes", "{state}");
     assert_eq!(state[6], "yes", "{state}");

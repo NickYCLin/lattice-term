@@ -97,12 +97,13 @@ it("keeps browser controls usable during polling and ignores stale preview frame
     await act(async () => {
       const pointer = { isPrimary: true, pointerId: 4, clientX: 20, clientY: 10, button: 0, preventDefault: vi.fn(),
         currentTarget: { focus: vi.fn(), setPointerCapture: vi.fn(), getBoundingClientRect: () => ({ width: 640, height: 400, left: 0, top: 0 }) } };
-      props(screen).onPointerDown({ ...pointer, type: "pointerdown" });
+      props(screen).onPointerDown({ ...pointer, type: "pointerdown", button: 1, shiftKey: true });
       props(screen).onPointerUp({ ...pointer, type: "pointerup", clientX: 80 });
       props(screen).onClick(pointer);
       props(screen).onPointerDown({ ...pointer, type: "pointerdown", button: 2 });
       props(screen).onAuxClick({ ...pointer, button: 2 });
       pressed("A");
+      pressed("?");
       pressed("b");
       pressed("Delete");
       pressed("a", true);
@@ -113,9 +114,10 @@ it("keeps browser controls usable during polling and ignores stale preview frame
       return [["action" in args ? args.action : undefined, args.args]];
     });
     expect(inputs).toEqual([
-      ["drag", { mode: "embedded", tabId: "A", inputOnly: true, x: 40, y: 20, toX: 160, toY: 20 }],
+      ["drag", { button: "middle", shift: true, mode: "embedded", tabId: "A", inputOnly: true, x: 40, y: 20, toX: 160, toY: 20 }],
       ["click", { mode: "embedded", tabId: "A", inputOnly: true, x: 40, y: 20, button: "right" }],
       ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "A" }],
+      ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "?" }],
       ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "b" }],
       ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "Delete" }],
       ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "a", ctrl: true }],
