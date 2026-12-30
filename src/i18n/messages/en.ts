@@ -3396,6 +3396,8 @@ export const en: Messages = {
   "chat.targets.add": "Share another tab",
   "chat.targets.reconnect": "Reconnect and select tab",
   "chat.targets.revoke": "Revoke access",
+  "chat.history.upload": "Select upload file",
+  "chat.history.download": "Save download",
   "chat.history.navigate": "Navigate",
   "chat.history.reload": "Reload",
   "chat.history.back": "Back",

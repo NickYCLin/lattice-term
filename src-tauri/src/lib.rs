@@ -6591,6 +6591,8 @@ pub fn run() {
             // profile on a shared machine.
             let dir = app.path().app_data_dir()?;
             crate::chat_tools::set_data_root(dir.clone());
+            #[cfg(desktop)]
+            let _ = crate::chat_tools::browser::files::APP.set(app.handle().clone());
             // A Windows scanner can transiently block final deletion after a
             // write-through rename. Retry only our recognisable, unreachable
             // tombstones before opening any application stores.

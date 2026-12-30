@@ -3309,6 +3309,8 @@ export const zhTW = {
   "chat.targets.add": "再分享分頁",
   "chat.targets.reconnect": "重新連線並選頁",
   "chat.targets.revoke": "解除分享",
+  "chat.history.upload": "選取上傳檔案",
+  "chat.history.download": "另存下載檔案",
   "chat.history.navigate": "導覽",
   "chat.history.reload": "重新載入",
   "chat.history.back": "上一頁",

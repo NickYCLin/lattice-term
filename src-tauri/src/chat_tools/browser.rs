@@ -1,4 +1,6 @@
 //! One isolated Chromium profile per conversation, shared by the viewer and MCP.
+#[cfg(desktop)]
+pub(crate) mod files;
 pub mod history;
 mod peer;
 pub mod routes;

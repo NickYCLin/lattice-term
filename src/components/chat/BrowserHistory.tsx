@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { useI18n } from "../../i18n/context";
 
-type BrowserAction = "navigate" | "reload" | "back" | "forward" | "click" | "type" | "key" | "scroll" | "snapshot" | "screenshot" | "new_tab" | "activate_tab" | "close_tab" | "open" | "select" | "attach" | "revoke" | "disconnect" | "discover" | "rediscover" | "close" | "targets";
+type BrowserAction = "upload" | "download" | "navigate" | "reload" | "back" | "forward" | "click" | "type" | "key" | "scroll" | "snapshot" | "screenshot" | "new_tab" | "activate_tab" | "close_tab" | "open" | "select" | "attach" | "revoke" | "disconnect" | "discover" | "rediscover" | "close" | "targets";
 interface Entry { time: number; assistant: boolean; action: BrowserAction; ok: boolean }
 
 export function BrowserHistory({ threadId }: { threadId: string }) {

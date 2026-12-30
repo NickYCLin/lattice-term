@@ -33,7 +33,7 @@ const TOOL_TIMEOUT_SECS: u64 = if cfg!(windows) { 420 } else { 190 };
 struct Endpoint {
     url: String,
     directory: PathBuf,
-    browser: Arc<AtomicBool>,
+    browser: tokio::sync::watch::Sender<bool>,
     active: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
     task: tokio::task::AbortHandle,
@@ -98,7 +98,7 @@ async fn listen(
     let mut endpoints = endpoints().lock().await;
     if let Some(endpoint) = endpoints.get(id) {
         if !external && endpoint.directory == directory {
-            endpoint.browser.store(browser_enabled, Ordering::SeqCst);
+            update_browser(&endpoint.browser, browser_enabled);
             return Ok(endpoint.url.clone());
         }
     }
@@ -122,7 +122,7 @@ async fn listen(
     );
     let thread = id.to_string();
     let capability = token.clone();
-    let browser = Arc::new(AtomicBool::new(browser_enabled));
+    let browser = tokio::sync::watch::channel(browser_enabled).0;
     let active = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
     let browser_state = browser.clone();
@@ -210,7 +210,7 @@ pub async fn close_all() {
 async fn connection(
     stream: TcpStream,
     id: &str,
-    browser_enabled: &AtomicBool,
+    browser_enabled: &tokio::sync::watch::Sender<bool>,
     active: &AtomicBool,
     token: &str,
 ) -> Result<(), String> {
@@ -271,7 +271,7 @@ async fn connection(
         return Err("Tool access was revoked.".into());
     }
     let discovery = request["method"] == "tools/list";
-    let result = dispatch(id, browser_enabled.load(Ordering::SeqCst), request).await;
+    let result = dispatch(id, browser_enabled, request).await;
     if discovery && result.is_ok() {
         if let Some(endpoint) = endpoints().lock().await.get(id) {
             if endpoint.active.load(Ordering::SeqCst) && endpoint.url.ends_with(token) {
@@ -291,7 +291,11 @@ async fn connection(
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
 }
-async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Value, String> {
+async fn dispatch(
+    id: &str,
+    browser_enabled: &tokio::sync::watch::Sender<bool>,
+    request: Value,
+) -> Result<Value, String> {
     let external = id.strip_prefix(EXTERNAL_PREFIX);
     let id = external.unwrap_or(id);
     if request["method"] == "tools/list" {
@@ -361,6 +365,13 @@ async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Val
         if external.is_some() {
             return Ok(json!({"tools":tools}));
         }
+        #[cfg(desktop)]
+        for (name,description) in [
+            ("browser_upload","Ask the user to pick a file for an empty file input. The site may upload immediately. Only on explicit request. Use mode from browser_targets, tabId from browser_screenshot, and zero-based elements index from browser_snapshot. Never pass a path or retry automatically."),
+            ("browser_download","Ask the user to save a same-origin HTTP(S) anchor to a new file. No redirects. Only on explicit request. Use mode from browser_targets, tabId from browser_screenshot and zero-based elements index from browser_snapshot. Never pass a path or retry automatically.")
+        ] {
+            tools.push(tool(name,description,json!({"mode":{"type":"string","enum":modes},"tabId":{"type":"string"},"index":{"type":"integer","minimum":0,"maximum":199}}), &["mode","tabId","index"]));
+        }
         // Advertise stable tool names; permissions are checked again per call.
         tools.push(tool("computer_screenshot", if cfg!(windows) { "Capture the isolated Windows Sandbox desktop. Apps and files on the host desktop are separate." } else { "Capture the primary desktop only after the user enabled computer control in this conversation." }, json!({}), &[]));
         for (name, properties, required) in [
@@ -399,7 +410,19 @@ async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Val
         .cloned()
         .unwrap_or(json!({}));
     if external.is_some() {
-        if !name.starts_with("browser_") || !args.is_object() {
+        if !matches!(
+            name,
+            "browser_targets"
+                | "browser_select"
+                | "browser_navigate"
+                | "browser_screenshot"
+                | "browser_snapshot"
+                | "browser_click"
+                | "browser_type"
+                | "browser_key"
+                | "browser_scroll"
+        ) || !args.is_object()
+        {
             return Err("External access is limited to browser tools.".into());
         }
         if name == "browser_select" {
@@ -424,10 +447,20 @@ async fn dispatch(id: &str, browser_enabled: bool, request: Value) -> Result<Val
         }
     }
     let value = if let Some(action) = name.strip_prefix("browser_") {
-        if !browser_enabled {
+        let permission = browser_enabled.subscribe();
+        if !*permission.borrow() {
             return Err("這個對話未啟用瀏覽器工具。".into());
         }
         let mut result = match action {
+            #[cfg(desktop)]
+            "upload" | "download" if external.is_none() => {
+                let mut revoked = permission.clone();
+                tokio::select! {
+                    biased;
+                    _=revoked.changed()=>Err("瀏覽器授權已變更。".into()),
+                    result=browser::files::run(id,action,args,permission)=>result,
+                }
+            }
             "targets" => Ok(browser::routes::status(id).await),
             "select" => browser::routes::select(id, &args).await,
             "navigate" | "screenshot" | "snapshot" | "click" | "type" | "key" | "scroll" => {
@@ -612,17 +645,30 @@ pub(crate) async fn registered(id: &str) -> bool {
         .is_some_and(|endpoint| endpoint.ready.load(Ordering::SeqCst))
 }
 
+fn update_browser(sender: &tokio::sync::watch::Sender<bool>, enabled: bool) {
+    sender.send_if_modified(|current| std::mem::replace(current, enabled) != enabled);
+}
+
 pub(crate) async fn set_browser_enabled(id: &str, enabled: bool) -> Result<(), String> {
     checked_id(id)?;
     let guard = endpoints().lock().await;
     let endpoint = guard.get(id).ok_or("這個工作階段尚未載入助理工具。")?;
-    endpoint.browser.store(enabled, Ordering::SeqCst);
+    update_browser(&endpoint.browser, enabled);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_consent_expires_even_if_access_is_restored() {
+        let (sender, permission) = tokio::sync::watch::channel(true);
+        update_browser(&sender, true);
+        assert!(!permission.has_changed().unwrap());
+        update_browser(&sender, false);
+        update_browser(&sender, true);
+        assert!(permission.has_changed().unwrap());
+    }
     #[tokio::test]
     async fn external_browser_is_restricted_rotatable_and_independently_revocable() {
         crate::install_rustls_crypto_provider();
@@ -651,6 +697,20 @@ mod tests {
             .iter()
             .all(|tool| tool["name"].as_str().unwrap().starts_with("browser_")));
         assert!(!list.to_string().contains("sandbox"));
+        for name in ["browser_upload", "browser_download"] {
+            assert!(!tools.iter().any(|tool| tool["name"] == name));
+            let response: Value =
+                post(json!({"method":"tools/call","params":{"name":name,"arguments":{}}}))
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+            assert_eq!(
+                response["error"],
+                "External access is limited to browser tools."
+            );
+        }
         for name in ["computer_screenshot", "generate_image", "browser_select"] {
             let result: Value = post(json!({"method":"tools/call","params":{"name":name,"arguments":{"mode":"sandbox"}}})).await.unwrap().json().await.unwrap();
             assert!(result["error"].is_string());

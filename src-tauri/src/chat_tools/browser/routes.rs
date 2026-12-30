@@ -310,6 +310,38 @@ pub async fn select(id: &str, args: &Value) -> Result<Value, String> {
     }
     Routes::default().select(mode, args["tabId"].as_str())
 }
+#[cfg(desktop)]
+pub(super) async fn file_step(
+    id: &str,
+    args: &Value,
+    expected: Option<&Value>,
+    upload: Option<&Value>,
+) -> Result<Value, String> {
+    let error = "瀏覽器檔案授權已失效。";
+    let session = session(id).await.ok_or(error)?;
+    let routes = session.lock().await;
+    if args["mode"] != routes.active() || args["tabId"] != routes.status()["tabId"] {
+        return Err(error.into());
+    }
+    #[cfg(windows)]
+    if routes.active() == "sandbox" {
+        if !super::super::sandbox::allowed()? {
+            return Err(error.into());
+        }
+        let (peer, tab) = routes.sandbox.as_ref().ok_or(error)?;
+        if args["tabId"] != tab.as_str() {
+            return Err(error.into());
+        }
+        return super::files::step(peer, args, expected, upload).await;
+    }
+    let grant = routes
+        .grants
+        .iter()
+        .find(|grant| grant.mode == routes.active() && Some(&grant.tab) == routes.tab.as_ref())
+        .ok_or(error)?;
+    super::files::step(&grant.peer, args, expected, upload).await
+}
+
 #[cfg(test)]
 pub(crate) async fn verify_shared_inputs(id: &str) -> Result<(), String> {
     let session = session(id).await.unwrap();
