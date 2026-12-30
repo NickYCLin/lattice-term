@@ -93,11 +93,19 @@ it("keeps browser controls usable during polling and ignores stale preview frame
     await act(async () => props(tabButton("放大預覽")).onClick());
     expect(props(tabButton("放大預覽"))["aria-pressed"]).toBe(true);
     const screen = allNodes(host).find(node => node.tagName === "IMG")!;
-    const pressed = (key: string) => props(screen).onKeyDown({ key, nativeEvent: {}, preventDefault: vi.fn() });
+    const pressed = (key: string, ctrlKey = false) => props(screen).onKeyDown({ key, ctrlKey, stopPropagation: vi.fn(), nativeEvent: {}, preventDefault: vi.fn() });
     await act(async () => {
+      const pointer = { isPrimary: true, pointerId: 4, clientX: 20, clientY: 10, button: 0, preventDefault: vi.fn(),
+        currentTarget: { focus: vi.fn(), setPointerCapture: vi.fn(), getBoundingClientRect: () => ({ width: 640, height: 400, left: 0, top: 0 }) } };
+      props(screen).onPointerDown({ ...pointer, type: "pointerdown" });
+      props(screen).onPointerUp({ ...pointer, type: "pointerup", clientX: 80 });
+      props(screen).onClick(pointer);
+      props(screen).onPointerDown({ ...pointer, type: "pointerdown", button: 2 });
+      props(screen).onAuxClick({ ...pointer, button: 2 });
       pressed("A");
       pressed("b");
       pressed("Delete");
+      pressed("a", true);
       props(screen).onPaste({ clipboardData: { getData: () => "測試" }, preventDefault: vi.fn() });
     });
     const inputs = vi.mocked(invoke).mock.calls.flatMap(([, args]) => {
@@ -105,14 +113,17 @@ it("keeps browser controls usable during polling and ignores stale preview frame
       return [["action" in args ? args.action : undefined, args.args]];
     });
     expect(inputs).toEqual([
-      ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "A" }],
-      ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "b" }],
+      ["drag", { mode: "embedded", tabId: "A", inputOnly: true, x: 40, y: 20, toX: 160, toY: 20 }],
+      ["click", { mode: "embedded", tabId: "A", inputOnly: true, x: 40, y: 20, button: "right" }],
+      ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "A" }],
+      ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "b" }],
       ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "Delete" }],
+      ["key", { mode: "embedded", tabId: "A", inputOnly: true, key: "a", ctrl: true }],
       ["type", { mode: "embedded", tabId: "A", inputOnly: true, text: "測試" }],
     ]);
     await act(async () => render(true));
     await act(async () => pressed("x"));
-    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ args: expect.objectContaining({ text: "x" }) }));
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ args: expect.objectContaining({ key: "x" }) }));
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
@@ -186,7 +197,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     await click("沙盒 Edge");
     await click("擷取沙盒畫面");
     const screen = allNodes(host).find(node => node.tagName === "IMG")!;
-    await act(async () => props(screen).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault: vi.fn() }));
+    await act(async () => props(screen).onKeyDown({ key: "Enter", stopPropagation: vi.fn(), nativeEvent: {}, preventDefault: vi.fn() }));
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "key", args: { mode: "sandbox", key: "Enter", inputOnly: true, tabId: "edge-tab" } });
   } finally {
     await act(async () => root.unmount());

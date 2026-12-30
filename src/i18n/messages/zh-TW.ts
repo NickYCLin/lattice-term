@@ -3317,6 +3317,8 @@ export const zhTW = {
   "chat.history.back": "上一頁",
   "chat.history.forward": "下一頁",
   "chat.history.click": "點擊",
+  "chat.history.move": "移動滑鼠",
+  "chat.history.drag": "拖曳",
   "chat.history.type": "輸入文字",
   "chat.history.key": "按鍵",
   "chat.history.scroll": "捲動",

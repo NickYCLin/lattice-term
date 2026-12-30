@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCliProxySettings } from "../../app/useCliProxyApi";
 import { useI18n } from "../../i18n/context";
@@ -8,7 +8,7 @@ import { ExternalBrowserAccess } from "./ExternalBrowserAccess";
 import { BrowserTargets, type Targets } from "./BrowserTargets";
 interface BrowserTab { id: string; url: string; title: string }
 interface Frame { disconnected?: boolean; route?: Targets; notice?: string | null; image: string | null; width: number; height: number; fingerprint?: string; url?: string; title?: string; tabId?: string; tabs?: BrowserTab[] }
-const browserKeys = new Set(["Enter", "Tab", "Escape", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const browserKeys = new Set(["Insert", "Enter", "Tab", "Escape", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function browserPoint(image: HTMLImageElement, frame: Frame, clientX: number, clientY: number) {
   const rect = image.getBoundingClientRect();
@@ -38,6 +38,10 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const [working, setWorking] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [browserImage, setBrowserImage] = useState<HTMLImageElement | null>(null);
+  const dragStart = useRef<{ x: number; y: number; tabId: string; pointerId: number } | null>(null);
+  const pointerTab = useRef<string | null>(null);
+  const dragged = useRef(false);
+  const lastHover = useRef(0);
   const wheelHandler = useRef<(event: WheelEvent) => void>(() => {});
   const browserInput = useRef<Promise<void>>(Promise.resolve());
   const pendingInput = useRef(0);
@@ -109,22 +113,48 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     return () => browserImage.removeEventListener("wheel", onWheel);
   }, [browserImage]);
 
-  function clickBrowser(event: MouseEvent<HTMLImageElement>) {
-    if (busy || !frame || unavailable) return;
+  function pointerBrowser(event: PointerEvent<HTMLImageElement>) {
+    if (unavailable || !frame?.tabId || !event.isPrimary) return;
     const point = browserPoint(event.currentTarget, frame, event.clientX, event.clientY);
-    if (point) {
+    if (!point) return;
+    if (event.type === "pointerdown") {
+      dragged.current = false;
+      pointerTab.current = frame.tabId;
       event.currentTarget.focus();
-      queueBrowserInput("click", point);
+      if (event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragStart.current = { ...point, tabId: frame.tabId, pointerId: event.pointerId };
+    } else if (event.type === "pointerup") {
+      const start = dragStart.current;
+      dragStart.current = null;
+      if (!start || start.pointerId !== event.pointerId || start.tabId !== frame.tabId) return;
+      if (Math.hypot(point.x - start.x, point.y - start.y) >= 5) {
+        dragged.current = true;
+        queueBrowserInput("drag", { x: start.x, y: start.y, toX: point.x, toY: point.y });
+      }
+    } else if (!event.buttons && !pendingInput.current && performance.now() - lastHover.current >= 150) {
+      lastHover.current = performance.now();
+      queueBrowserInput("move", point);
     }
   }
 
+  function clickBrowser(event: MouseEvent<HTMLImageElement>) {
+    event.preventDefault();
+    if (!frame || unavailable || pointerTab.current !== frame.tabId || dragged.current || event.button > 2) return;
+    const point = browserPoint(event.currentTarget, frame, event.clientX, event.clientY);
+    if (!point) return;
+    const button = ["left", "middle", "right"][event.button];
+    queueBrowserInput("click", { ...point, button, ...(event.detail === 2 ? { secondClick: true } : {}) });
+  }
+
   function keyBrowser(event: KeyboardEvent<HTMLImageElement>) {
-    if (event.key === "Tab" && event.shiftKey) return;
-    if (unavailable || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (browserKeys.has(event.key)) {
+    if (unavailable || event.nativeEvent.isComposing || event.metaKey || (event.key === "Tab" && event.shiftKey)) return;
+    if (event.ctrlKey && event.key.toLowerCase() === "v") return;
+    if (browserKeys.has(event.key) || /^(?:[a-zA-Z0-9 ]|F(?:[1-9]|1[0-2]))$/.test(event.key)) {
       event.preventDefault();
-      queueBrowserInput("key", { key: event.key });
-    } else if ([...event.key].length === 1) {
+      event.stopPropagation();
+      queueBrowserInput("key", { key: event.key, ...(event.ctrlKey && { ctrl: true }), ...(event.altKey && { alt: true }), ...(event.shiftKey && { shift: true }) });
+    } else if (!event.ctrlKey && !event.altKey && [...event.key].length === 1) {
       event.preventDefault();
       queueBrowserInput("type", { text: event.key });
     }
@@ -159,7 +189,9 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
         {frame?.image && <button type="button" className="button button--ghost button--sm" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{t("chat.tools.expandBrowser")}</button>}
       </div>
       <div className={`chat-tools__screen${expanded ? " chat-tools__screen--expanded" : ""}`}>{frame?.image ? <img ref={setBrowserImage} src={`data:image/jpeg;base64,${frame.image}`} alt={frame.title || t("chat.tools.browser")} tabIndex={0} style={{ width: `min(100%, calc(var(--browser-preview-height) * ${frame.width / frame.height}))` }}
-        draggable={false} onClick={clickBrowser} onKeyDown={keyBrowser} onPaste={event => {
+        draggable={false} onPointerDown={pointerBrowser} onPointerUp={pointerBrowser} onPointerMove={pointerBrowser}
+        onLostPointerCapture={() => { dragStart.current = null; }} onContextMenu={event => event.preventDefault()}
+        onClick={clickBrowser} onAuxClick={clickBrowser} onKeyDown={keyBrowser} onPaste={event => {
           if (unavailable) return;
           const pasted = event.clipboardData.getData("text/plain");
           if (pasted) { event.preventDefault(); queueBrowserInput("type", { text: pasted }); }

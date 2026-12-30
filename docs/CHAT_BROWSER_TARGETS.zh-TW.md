@@ -4,6 +4,10 @@
 
 操作已登入的 WebRDP 時，在同一個對話的「LatticeTerm Browser → 本機」選 Chrome 或 Edge，分享已開啟的分頁。也可以從「電腦控制 → 選擇本機 Chrome 或 Edge 分頁」開啟選頁介面，這不會自動授權。請助理先查 browser_targets，再選指定分頁並擷取畫面。Windows 的 computer 工具只看得到沙盒，不能據此判斷本機有沒有登入。
 
+預覽可移動滑鼠、左右鍵與中鍵點擊、雙擊、按住左鍵拖曳及捲動。點一下預覽取得焦點後，可送出英數、方向鍵、F1–F12 與 Ctrl、Alt、Shift 組合鍵。Shift+Tab 保留給離開預覽，貼上仍傳送純文字。系統攔截的快捷鍵不一定能轉送。
+
+對畫布型網頁，請先用 browser_snapshot 查看 visibility、focused、activeTag 和 surfaces（畫布、影片、框架的位置與尺寸），再比對 browser_screenshot。黑畫面不能單憑截圖判定斷線；先確認本人在同一分頁是否也看到黑畫面。經同意後可用 browser_click 聚焦，browser_key 逐鍵輸入，browser_move 移動、browser_drag 拖曳，或以 browser_click 的 count=2 雙擊。browser_type 只插入文字。
+
 - **內建**：預設使用獨立設定檔，可新增、切換、關閉分頁。
 - **本機**：先在 Chrome 或 Edge 啟用遠端偵錯。按瀏覽器名稱尋找標準設定檔的偵錯端點，或輸入本機 CDP 連接埠。若瀏覽器要求確認，請在瀏覽器內同意。選「分享此分頁」才會授權助理；清單兩分鐘後失效。
 - **沙盒 Edge**：Windows 上先啟用沙盒電腦工具，再選沙盒 Edge。每個對話在應用程式專用沙盒內啟動獨立暫存設定檔，僅操作指定分頁，可讀取 DOM 快照、擷取分頁畫面及輸入。偵錯連接埠僅在沙盒內連線。分頁關閉或連線失效時，撤銷後再選沙盒 Edge，不會改用桌面或主機瀏覽器。不同設定檔共用同一個沙盒作業系統，並非獨立虛擬機。

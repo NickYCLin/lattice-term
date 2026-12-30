@@ -330,15 +330,27 @@ async fn dispatch(
                 ),
                 (
                     "browser_snapshot",
-                    "Read page text and interactive element viewport rectangles.",
+                    "Read page text, focus, visibility and interactive rectangles. Check surfaces for canvas, video and iframe bounds. A black frame alone does not establish a disconnected session.",
                     json!({}),
                     vec![],
                 ),
                 (
                     "browser_click",
-                    "Click a viewport coordinate after reading a screenshot or snapshot.",
+                    "Click viewport coordinates. Use count 2 for double click.",
+                    json!({"x":{"type":"number"},"y":{"type":"number"},"button":{"type":"string","enum":["left","right","middle"]},"count":{"type":"integer","enum":[1,2]}}),
+                    vec!["x", "y"],
+                ),
+                (
+                    "browser_move",
+                    "Hover at viewport coordinates.",
                     json!({"x":{"type":"number"},"y":{"type":"number"}}),
                     vec!["x", "y"],
+                ),
+                (
+                    "browser_drag",
+                    "Drag from x,y to toX,toY within the viewport and release.",
+                    json!({"x":{"type":"number"},"y":{"type":"number"},"button":{"type":"string","enum":["left","right","middle"]},"toX":{"type":"number"},"toY":{"type":"number"}}),
+                    vec!["x", "y", "toX", "toY"],
                 ),
                 (
                     "browser_type",
@@ -348,14 +360,14 @@ async fn dispatch(
                 ),
                 (
                     "browser_key",
-                    "Press Enter, Tab, Escape, Backspace, or an arrow key.",
-                    json!({"key":{"type":"string"}}),
+                    "Press a letter, digit, F1-F12, Space, Enter, Tab, Escape, Backspace, Insert, Delete, Home, End, PageUp, PageDown or Arrow key. Use for canvases instead of browser_type. Optional ctrl, alt, shift.",
+                    json!({"key":{"type":"string"},"ctrl":{"type":"boolean"},"alt":{"type":"boolean"},"shift":{"type":"boolean"}}),
                     vec!["key"],
                 ),
                 (
                     "browser_scroll",
-                    "Scroll the browser viewport vertically (maximum 2400 pixels).",
-                    json!({"delta":{"type":"number"}}),
+                    "Scroll up to 2400 pixels per axis, optionally at x,y. Use delta 0 for horizontal only.",
+                    json!({"delta":{"type":"number"},"deltaX":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"}}),
                     vec!["delta"],
                 ),
             ] {
@@ -418,6 +430,8 @@ async fn dispatch(
                 | "browser_screenshot"
                 | "browser_snapshot"
                 | "browser_click"
+                | "browser_move"
+                | "browser_drag"
                 | "browser_type"
                 | "browser_key"
                 | "browser_scroll"
@@ -472,9 +486,8 @@ async fn dispatch(
                 Ok(status)
             }
             "select" => browser::routes::select(id, &args).await,
-            "navigate" | "screenshot" | "snapshot" | "click" | "type" | "key" | "scroll" => {
-                browser::action(id, action, args).await
-            }
+            "navigate" | "screenshot" | "snapshot" | "click" | "move" | "drag" | "type" | "key"
+            | "scroll" => browser::action(id, action, args).await,
             _ => return Err("Unknown browser tool".into()),
         };
         if external.is_some() && matches!(action, "targets" | "select") {
@@ -716,6 +729,8 @@ mod tests {
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
         assert!(tools.iter().any(|tool| tool["name"] == "browser_snapshot"));
+        assert!(tools.iter().any(|tool| tool["name"] == "browser_move"));
+        assert!(tools.iter().any(|tool| tool["name"] == "browser_drag"));
         assert!(tools
             .iter()
             .all(|tool| tool["name"].as_str().unwrap().starts_with("browser_")));

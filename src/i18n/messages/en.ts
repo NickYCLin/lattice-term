@@ -3404,6 +3404,8 @@ export const en: Messages = {
   "chat.history.back": "Back",
   "chat.history.forward": "Forward",
   "chat.history.click": "Click",
+  "chat.history.move": "Hover",
+  "chat.history.drag": "Drag",
   "chat.history.type": "Type",
   "chat.history.key": "Key",
   "chat.history.scroll": "Scroll",

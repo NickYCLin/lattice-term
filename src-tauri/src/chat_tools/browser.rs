@@ -2,6 +2,7 @@
 #[cfg(desktop)]
 pub(crate) mod files;
 pub mod history;
+mod input;
 mod peer;
 pub mod routes;
 use futures_util::{SinkExt, StreamExt};
@@ -501,7 +502,11 @@ pub async fn action(id: &str, action: &str, args: Value) -> Result<Value, String
         return Err("連線已中斷。".into());
     }
     if args["inputOnly"] == true {
-        if !matches!(action, "click" | "type" | "key" | "scroll") || !args["tabId"].is_string() {
+        if !matches!(
+            action,
+            "click" | "move" | "drag" | "type" | "key" | "scroll"
+        ) || !args["tabId"].is_string()
+        {
             return Err("瀏覽器輸入必須指定分頁及有效操作。".into());
         }
     } else {
@@ -618,15 +623,28 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
             )
             .await?;
         }
-        "click" => {
-            let x = coordinate(&args, "x", width)?;
-            let y = coordinate(&args, "y", height)?;
-            for kind in ["mousePressed", "mouseReleased"] {
-                send(
+        "click" | "move" | "drag" | "key" => {
+            let (method, events) = if action == "key" {
+                ("Input.dispatchKeyEvent", input::keys(&args)?)
+            } else {
+                (
                     "Input.dispatchMouseEvent",
-                    json!({"type":kind,"x":x,"y":y,"button":"left","clickCount":1}),
+                    input::mouse(action, &args, width, height)?,
                 )
-                .await?;
+            };
+            let mut failure = None;
+            for event in events {
+                if failure.is_some()
+                    && !matches!(event["type"].as_str(), Some("keyUp" | "mouseReleased"))
+                {
+                    continue;
+                }
+                if let Err(error) = send(method, event).await {
+                    failure.get_or_insert(error);
+                }
+            }
+            if let Some(error) = failure {
+                return Err(error);
             }
         }
         "type" => {
@@ -635,28 +653,6 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
                 .filter(|text| text.len() <= 16000)
                 .ok_or("輸入文字超過限制。")?;
             send("Input.insertText", json!({"text":text})).await?;
-        }
-        "key" => {
-            let key = args["key"].as_str().ok_or("缺少按鍵。")?;
-            let code = match key {
-                "Enter" => 13,
-                "Tab" => 9,
-                "Escape" => 27,
-                "Backspace" => 8,
-                "Delete" => 46,
-                "Home" => 36,
-                "End" => 35,
-                "PageUp" => 33,
-                "PageDown" => 34,
-                "ArrowDown" => 40,
-                "ArrowUp" => 38,
-                "ArrowLeft" => 37,
-                "ArrowRight" => 39,
-                _ => return Err("這個按鍵尚未支援。".into()),
-            };
-            for kind in ["keyDown", "keyUp"] {
-                send("Input.dispatchKeyEvent", json!({"type":kind,"key":key,"windowsVirtualKeyCode":code,"nativeVirtualKeyCode":code})).await?;
-            }
         }
         "scroll" => {
             let delta = args["delta"]
@@ -686,7 +682,7 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
             .await?;
         }
         "snapshot" => {
-            return send("Runtime.evaluate", json!({"expression":"JSON.stringify({title:document.title,url:location.href,text:document.body?.innerText?.slice(0,32000),elements:[...document.querySelectorAll('a,button,input,textarea,select')].slice(0,200).map(e=>({tag:e.tagName,text:e.innerText?.slice(0,160),label:e.getAttribute('aria-label'),type:e.getAttribute('type'),rect:(()=>{let r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()}))})","returnByValue":true})).await;
+            return send("Runtime.evaluate", json!({"expression":"JSON.stringify({title:document.title,url:location.href,visibility:document.visibilityState,focused:document.hasFocus(),activeTag:document.activeElement?.tagName,surfaces:[...document.querySelectorAll('canvas,video,iframe')].slice(0,32).map(surface=>{const rect=surface.getBoundingClientRect();return{tag:surface.tagName,x:rect.x,y:rect.y,width:rect.width,height:rect.height,pixelWidth:surface.videoWidth??surface.width,pixelHeight:surface.videoHeight??surface.height,readyState:surface.readyState}}),text:document.body?.innerText?.slice(0,32000),elements:[...document.querySelectorAll('a,button,input,textarea,select')].slice(0,200).map(e=>({tag:e.tagName,text:e.innerText?.slice(0,160),label:e.getAttribute('aria-label'),type:e.getAttribute('type'),rect:(()=>{let r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()}))})","returnByValue":true})).await;
         }
         "screenshot" | "new_tab" | "activate_tab" | "close_tab" | "open" => {}
         _ => return Err("未知的瀏覽器操作。".into()),
@@ -758,28 +754,51 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
             document.body.style.height='3000px';
             const field = document.createElement('input');
             field.style.cssText='position:fixed;left:0;top:0;width:200px;height:60px';
-            field.onkeydown = event => document.title = event.key;
-            document.body.append(field);"#;
+            field.onkeyup = event => { if (event.code === 'KeyB') field.dataset.key = event.key; };
+            field.ondblclick = () => field.dataset.double = 'yes';
+            field.onmousemove = event => { if (event.buttons === 1) field.dataset.drag = 'yes'; };
+            field.onkeydown = event => { document.title = event.key; if (event.ctrlKey && event.code === 'KeyA') field.dataset.chord = 'yes'; };
+            document.body.append(field,document.createElement('canvas'));"#;
     target
         .send(&page, "Runtime.evaluate", json!({"expression":setup}))
         .await?;
+    browser_action(
+        target,
+        "drag",
+        json!({"x":8,"y":20,"toX":90,"toY":20,"inputOnly":true}),
+    )
+    .await?;
     let dom = browser_action(target, "snapshot", json!({})).await?;
     assert!(
-        dom["result"]["value"].as_str().unwrap().contains("INPUT"),
+        dom["result"]["value"].as_str().unwrap().contains("CANVAS")
+            && dom["result"]["value"].as_str().unwrap().contains("INPUT"),
         "{dom}"
     );
-    browser_action(target, "click", json!({"x":50,"y":30,"inputOnly":true})).await?;
+    browser_action(
+        target,
+        "click",
+        json!({"x":50,"y":30,"count":2,"inputOnly":true}),
+    )
+    .await?;
     browser_action(
         target,
         "type",
         json!({"text":"forwarded-input","inputOnly":true}),
     )
     .await?;
+    browser_action(
+        target,
+        "key",
+        json!({"key":"a","ctrl":true,"inputOnly":true}),
+    )
+    .await?;
+    browser_action(target, "key", json!({"key":"End","inputOnly":true})).await?;
+    browser_action(target, "key", json!({"key":"b","inputOnly":true})).await?;
     browser_action(target, "key", json!({"key":"Enter","inputOnly":true})).await?;
     browser_action(target, "scroll", json!({"delta":360,"inputOnly":true})).await?;
     let mut state = serde_json::Value::Null;
     for _ in 0..20 {
-        let expression = "[document.activeElement.tagName, document.querySelector('input').value,document.title,scrollY]";
+        let expression = "[document.activeElement.tagName, document.querySelector('input').value,document.title,scrollY,field.dataset.key,field.dataset.double,field.dataset.drag,field.dataset.chord]";
         let response = target
             .send(
                 &page,
@@ -794,7 +813,11 @@ async fn verify_inputs(target: Target<'_>, tab: &str) -> Result<(), String> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(state[0], "INPUT", "{state}");
-    assert_eq!(state[1], "forwarded-input", "{state}");
+    assert_eq!(state[1], "forwarded-inputb", "{state}");
+    assert_eq!(state[4], "b", "{state}");
+    assert_eq!(state[5], "yes", "{state}");
+    assert_eq!(state[6], "yes", "{state}");
+    assert_eq!(state[7], "yes", "{state}");
     assert_eq!(state[2], "Enter", "{state}");
     assert!(state[3].as_f64().unwrap() > 0.0, "{state}");
     let frame = browser_action(target, "screenshot", json!({})).await?;

@@ -18,6 +18,8 @@ pub fn record(id: &str, action: &str, assistant: bool, ok: bool) {
             | "back"
             | "forward"
             | "click"
+            | "move"
+            | "drag"
             | "type"
             | "key"
             | "scroll"
