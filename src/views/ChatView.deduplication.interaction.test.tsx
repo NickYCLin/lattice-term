@@ -147,6 +147,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
       if (args.action === "clear_history") return [];
       if (args.action === "ssh_profiles") return [{ id: "fixture", name: "Demo", group: "Lab" }];
       if (args.action === "discover") return [page];
+      if (args.action === "preview") return { image: "preview", tabId: "A", width: 800, height: 600 };
       if (args.action === "screenshot") return { image: "sandbox", tabId: "edge-tab", width: 800, height: 600 };
       if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
       if (args.action === "rediscover") return [{ ...page, id: "B", title: "Other" }];
@@ -164,6 +165,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
   try {
     await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
     expect(button("沙盒 Edge")).toBeDefined();
+    expect(button("將分頁移到前景")).toBeUndefined();
     await click("操作歷程");
     expect(host.textContent).toContain("原生 MCP · 輸入文字 · 失敗");
     await click("清除歷程");
@@ -180,6 +182,9 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     await click("分享此分頁");
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "attach", args: { mode: "local", tabId: page.id, url: page.url } });
     expect(props(button("本機"))["aria-pressed"]).toBe(true);
+    expect(props(button("將分頁移到前景")).disabled).toBe(false);
+    await click("將分頁移到前景");
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "foreground", args: { mode: "local", tabId: "A" } });
     expect(button("＋")).toBeUndefined();
     await click("再分享分頁");
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "rediscover", args: { mode: "local", tabId: "A" } });

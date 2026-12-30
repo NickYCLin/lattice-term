@@ -14,6 +14,7 @@ pub fn record(id: &str, action: &str, assistant: bool, ok: bool) {
         "upload"
             | "download"
             | "navigate"
+            | "foreground"
             | "reload"
             | "back"
             | "forward"

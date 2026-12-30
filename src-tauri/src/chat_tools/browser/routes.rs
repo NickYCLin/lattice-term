@@ -360,6 +360,12 @@ pub(crate) async fn verify_shared_inputs(id: &str) -> Result<(), String> {
 }
 
 pub(super) async fn run(id: &str, action: &str, args: &Value) -> Result<Option<Value>, String> {
+    if action == "foreground"
+        && (!matches!(args["mode"].as_str(), Some("local" | "remote" | "sandbox"))
+            || !args["tabId"].is_string())
+    {
+        return Err("請先選擇已分享的瀏覽器分頁。".into());
+    }
     let Some(session) = session(id).await else {
         if args["mode"].as_str().is_some_and(|mode| mode != "embedded") {
             return Err("瀏覽器授權已失效。".into());
@@ -470,6 +476,21 @@ mod tests {
         let frame = super::super::preview(id).await?;
         assert_eq!(frame["tabs"].as_array().unwrap().len(), 1);
         assert_eq!(frame["tabId"], first["id"]);
+        assert!(run(id, "foreground", &args).await.is_err());
+        assert!(run(
+            id,
+            "foreground",
+            &json!({"mode":"local","tabId":other["tabId"]})
+        )
+        .await
+        .is_err());
+        let restored = run(id, "foreground", &grant).await?.unwrap();
+        assert_eq!(restored["tabId"], first["id"]);
+        let snapshot = run(id, "snapshot", &grant).await?.unwrap();
+        let dom: Value =
+            serde_json::from_str(snapshot["result"]["value"].as_str().unwrap()).unwrap();
+        assert_eq!(dom["visibility"], "visible");
+        assert_eq!(dom["activeTag"], "INPUT");
         assert!(run(id, "click", &json!({"tabId":other["tabId"]}))
             .await
             .is_err());

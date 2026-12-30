@@ -181,6 +181,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
       <button type="button" className="button button--ghost button--sm" disabled={unavailable} aria-label={t("chat.tools.forward")} onClick={() => void act(() => command("browser", "forward"))}>→</button>
       <input className="input" type="url" value={url} onChange={event => setUrlDraft(event.target.value)} disabled={busy} aria-label={t("chat.tools.url")} placeholder="https://example.com" required />
       <button className="button button--secondary button--sm" disabled={working || busy}>{t("chat.tools.go")}</button>
+      {targets.active !== "embedded" && <button type="button" className="button button--ghost button--sm" disabled={unavailable} onClick={() => void act(() => command("browser", "foreground"))}>{t("chat.tools.foreground")}</button>}
       <button type="button" className="button button--ghost button--sm" disabled={busy || working || (!sandbox && unavailable)} onClick={() => void act(() => command("browser", sandbox ? "screenshot" : "reload"))}>{t(sandbox ? "chat.targets.capture" : "chat.tools.reload")}</button>
       {targets.active === "embedded" && browserTabs.length > 0 && <button type="button" className="button button--ghost button--sm" disabled={working || busy} onClick={() => void act(async () => { await invoke("chat_browser_action", { threadId, action: "close", args: {} }); changeTargets({ active: "embedded", available: ["embedded"] }); })}>{t("chat.tools.stopBrowser")}</button>}
     </form>}

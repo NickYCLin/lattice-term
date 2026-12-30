@@ -602,6 +602,9 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
             let url = http_url(&args)?;
             send("Page.navigate", json!({"url":url})).await?;
         }
+        "foreground" => {
+            send("Page.bringToFront", json!({})).await?;
+        }
         "reload" => {
             send("Page.reload", json!({})).await?;
         }
