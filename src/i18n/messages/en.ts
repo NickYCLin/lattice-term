@@ -3311,6 +3311,7 @@ export const en: Messages = {
   "chat.assist.noLocalTools": "This source has no local file tools. Use + to attach a file.",
   "chat.assist.noCommands": "No matching command. Press Esc to keep this as an ordinary message.",
   "chat.message.edit": "Edit message",
+  "chat.message.copy": "Copy message",
   "chat.message.editHint": "Fork before this turn and run the edited message. The original conversation is preserved.",
   "chat.message.rerun": "Fork and rerun",
   "chat.changes.compare": "Compare revision",

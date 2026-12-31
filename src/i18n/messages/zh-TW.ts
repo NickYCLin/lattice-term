@@ -3224,6 +3224,7 @@ export const zhTW = {
   "chat.assist.noLocalTools": "此來源沒有本機檔案工具，請使用「＋」附加檔案。",
   "chat.assist.noCommands": "沒有符合的指令；按 Esc 可保留為一般訊息。",
   "chat.message.edit": "修改訊息",
+  "chat.message.copy": "複製訊息",
   "chat.message.editHint": "從這一回合前建立原生分支，再送出修改內容；原對話會保留。",
   "chat.message.rerun": "建立分支並重跑",
   "chat.changes.compare": "比較版本",

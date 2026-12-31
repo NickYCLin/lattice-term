@@ -136,8 +136,10 @@ import type { ThemeId } from "../app/themes";
 import { McpElicitation, parseElicitation } from "../components/chat/McpElicitation";
 import { SidebarStorageNotice } from "../components/sessions/SidebarStorageNotice";
 import { ChatQuestions } from "../components/chat/ChatQuestions";
+import { copyTextToClipboard } from "../app/clipboardText";
 import {
   AgentIcon,
+  CopyIcon,
   ChatIcon,
   CheckIcon,
   CodeFileIcon,
@@ -1692,7 +1694,9 @@ function ChatItemView({
   const [editError, setEditError] = useState("");
   const [artifactPath, setArtifactPath] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const branchButton = <span className="chat-msg__actionGroup">{(item.type === "user" || item.type === "text") && <MemorySaveButton text={item.type === "user" ? splitSessionAttachments(item.text).text : item.text} directory={workingDirectory} cli={assistant} conversationId={threadId ? `${threadId}#${item.id}` : null} />}{onEdit && <button type="button" className="chat-msg__branch" aria-label={t("chat.message.edit")}
+  const [copied, setCopied] = useState(false);
+  const copyMessage = item.type === "user" || item.type === "text" ? (item.type === "user" ? splitSessionAttachments(item.text).text : item.text) : "";
+  const branchButton = <span className="chat-msg__actionGroup">{copyMessage && <button type="button" className="chat-msg__branch" aria-label={t("chat.message.copy")} title={t("chat.message.copy")} onClick={() => { void copyTextToClipboard(copyMessage).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1200); }).catch(() => {}); }}>{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}</button>}{(item.type === "user" || item.type === "text") && <MemorySaveButton text={copyMessage} directory={workingDirectory} cli={assistant} conversationId={threadId ? `${threadId}#${item.id}` : null} />}{onEdit && <button type="button" className="chat-msg__branch" aria-label={t("chat.message.edit")}
     onClick={() => { setEdited(item.type === "user" ? item.text : ""); setEditing(true); }} title={t("chat.message.edit")}><EditIcon size={13} /></button>}{onBranch && (
     <button type="button" className="chat-msg__branch" onClick={onBranch} aria-label={t("chat.branch")} title={t("chat.branch")}><DuplicateIcon size={13} /></button>
   )}</span>;
