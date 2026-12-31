@@ -50,6 +50,9 @@ describe("command palette accessibility", () => {
       await type("Ctrl+B view side");
       await key("Enter");
       expect(run).toHaveBeenCalledOnce();
+      await type(">side");
+      expect(role("option")).toHaveLength(1);
+      expect(role("option")[0].textContent).toContain("Sidebar");
       await type("not-found");
       expect(role("status")).toHaveLength(1);
       expect(props(role("combobox")[0])["aria-controls"]).toBeUndefined();

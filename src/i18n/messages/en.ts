@@ -1145,7 +1145,7 @@ export const en: Messages = {
   "theme.light.hint": "Cool white and slate blue with clear text hierarchy",
 
   // Command palette -------------------------------------------------------
-  "palette.placeholder": "Search connections and commands",
+  "palette.placeholder": "Search connections and commands, use > for commands only",
   "palette.empty": "Nothing matches “{query}”.",
   "palette.navigate": "navigate",
   "palette.run": "run",

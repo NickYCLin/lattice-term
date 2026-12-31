@@ -51,7 +51,8 @@ export function CommandPalette({
   });
 
   const entries = useMemo(() => {
-    const term = query.trim().normalize().toLowerCase();
+    const commandMode = query.trim().startsWith(">");
+    const term = (commandMode ? query.trim().slice(1) : query.trim()).normalize().toLowerCase();
     const tokens = term.split(/\s+/);
 
     const matchedCommands = commands.filter(command => {
@@ -61,7 +62,7 @@ export function CommandPalette({
       return tokens.every(token => text.includes(token));
     });
 
-    const results = term ? profiles.filter(profile => matchesSearch(profile, term)) : profiles.slice(0, 8);
+    const results = commandMode ? [] : term ? profiles.filter(profile => matchesSearch(profile, term)) : profiles.slice(0, 8);
     const exact = (profile: ConnectionProfile) =>
       profile.name.normalize().toLowerCase() === term || profile.hostname.toLowerCase() === term;
     const matchedProfiles = (term ? [...results.filter(exact), ...results.filter(profile => !exact(profile))] : results)

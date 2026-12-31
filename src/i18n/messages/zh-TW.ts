@@ -1125,7 +1125,7 @@ export const zhTW = {
   "theme.light.hint": "冷白與灰藍，文字和操作清楚分層",
 
   // 命令面板 --------------------------------------------------------------
-  "palette.placeholder": "搜尋連線或功能",
+  "palette.placeholder": "搜尋連線或功能，輸入 > 只看命令",
   "palette.empty": "找不到「{query}」的相關結果。",
   "palette.navigate": "上下移動",
   "palette.run": "執行",
