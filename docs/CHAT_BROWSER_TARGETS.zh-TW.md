@@ -8,6 +8,8 @@
 
 對畫布型網頁，請先用 browser_snapshot 查看 visibility、focused、activeTag 和 surfaces（畫布、影片、框架的位置與尺寸），再比對 browser_screenshot。黑畫面不能單憑截圖判定斷線；先確認本人在同一分頁是否也看到黑畫面。經同意後可用 browser_click 聚焦，browser_key 逐鍵輸入，browser_move 移動、browser_drag 拖曳，或以 browser_click 的 count=2 雙擊。browser_type 只插入文字。
 
+在已授權的 Chrome 遠端桌面或 WebRDP 分頁，browser_snapshot 的 viewport 為瀏覽器視窗內的 CSS 像素尺寸。每個 surface 的 active 表示是否為文件目前的焦點元素，viewportCenter 是矩形與視窗交集的中心（無交集時為 null），centerHit 表示該點的滑鼠事件是否會落在此元素。影片另列 paused。這些資訊不代表遠端已連線，也不表示中心適合點擊。請比對截圖後再操作，操作後重新擷取確認，不要盲目重送按鍵。
+
 若 WebRDP 在背景停止更新，可手動按「將分頁移到前景」，再確認畫面。這會在本機、遠端主機或沙盒的瀏覽器切換到指定分享頁，不會重新載入或重送輸入。請注意該螢幕旁的人也可能看到內容。預覽輪詢不會主動切換分頁。
 
 預覽可用左、中、右鍵拖曳，放開時一次送出。點擊、移動、拖曳與捲動會帶上 Ctrl、Alt、Shift 狀態（預覽保留 Ctrl＋滾輪給本機縮放），MCP 可傳入 ctrl、alt、shift。browser_key 依美式鍵盤配置送出可列印 ASCII 字元，例如 ? 會送出 Shift＋斜線；不需要 Shift 的快捷鍵請用小寫。中文等文字仍走文字插入，畫布不一定接收。

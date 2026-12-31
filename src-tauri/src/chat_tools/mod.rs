@@ -330,7 +330,7 @@ async fn dispatch(
                 ),
                 (
                     "browser_snapshot",
-                    "Read page text, focus, visibility and interactive rectangles. Check surfaces for canvas, video and iframe bounds. A black frame alone does not establish a disconnected session.",
+                    "Read text, focus and viewport CSS coordinates. For authorized remote desktop tabs (WebRDP or Chrome Remote Desktop), compare surfaces with a screenshot before input. active identifies the focused element; centerHit tests only the clipped box center, not session health. Verify results by screenshot; never blindly retry input.",
                     json!({}),
                     vec![],
                 ),

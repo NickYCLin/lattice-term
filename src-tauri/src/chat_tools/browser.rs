@@ -704,7 +704,11 @@ async fn browser_action(target: Target<'_>, action: &str, args: Value) -> Result
             .await?;
         }
         "snapshot" => {
-            return send("Runtime.evaluate", json!({"expression":"JSON.stringify({title:document.title,url:location.href,visibility:document.visibilityState,focused:document.hasFocus(),activeTag:document.activeElement?.tagName,surfaces:[...document.querySelectorAll('canvas,video,iframe')].slice(0,32).map(surface=>{const rect=surface.getBoundingClientRect();return{tag:surface.tagName,x:rect.x,y:rect.y,width:rect.width,height:rect.height,pixelWidth:surface.videoWidth??surface.width,pixelHeight:surface.videoHeight??surface.height,readyState:surface.readyState}}),text:document.body?.innerText?.slice(0,32000),elements:[...document.querySelectorAll('a,button,input,textarea,select')].slice(0,200).map(e=>({tag:e.tagName,text:e.innerText?.slice(0,160),label:e.getAttribute('aria-label'),type:e.getAttribute('type'),rect:(()=>{let r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()}))})","returnByValue":true})).await;
+            return send(
+                "Runtime.evaluate",
+                json!({"expression":include_str!("browser/snapshot.js"),"returnByValue":true}),
+            )
+            .await;
         }
         "screenshot" | "new_tab" | "activate_tab" | "close_tab" | "open" => {}
         _ => return Err("未知的瀏覽器操作。".into()),
@@ -853,6 +857,36 @@ async fn verify_canvas(target: Target<'_>, page: &Value, tab: &str) -> Result<()
     use base64::Engine;
     use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
 
+    let probe = r#"(() => {
+        const surface = document.querySelector('canvas');
+        surface.tabIndex = 0;
+        surface.style.cssText = 'position:fixed;left:-100px;top:0;width:300px;height:100px;z-index:10';
+        surface.focus();
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px;z-index:11';
+        document.body.append(overlay);
+    })()"#;
+    target
+        .send(page, "Runtime.evaluate", json!({"expression":probe}))
+        .await?;
+    for covered in [true, false] {
+        if !covered {
+            target
+                .send(
+                    page,
+                    "Runtime.evaluate",
+                    json!({"expression":"document.body.lastElementChild.remove()"}),
+                )
+                .await?;
+        }
+        let snapshot = browser_action(target, "snapshot", json!({"tabId":tab})).await?;
+        let data: Value =
+            serde_json::from_str(snapshot["result"]["value"].as_str().unwrap()).unwrap();
+        let surface = &data["surfaces"][0];
+        assert_eq!(surface["active"], true);
+        assert_eq!(surface["viewportCenter"], json!({"x":100,"y":50}));
+        assert_eq!(surface["centerHit"], !covered);
+    }
     let setup = r#"(() => {
         const surface = document.querySelector('canvas');
         surface.tabIndex = 0;
