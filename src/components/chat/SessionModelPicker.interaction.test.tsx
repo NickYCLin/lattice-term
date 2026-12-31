@@ -39,10 +39,34 @@ it("opens the model menu during a running turn and permits switching once the se
     choice = allNodes(host).find(node => props(node)?.role === "menuitemradio" && props(node).title === "new-model")!;
     expect(props(choice).disabled).toBe(false);
     await act(async () => props(choice).onClick());
-    expect(agents.setModel).toHaveBeenCalledWith("current", "new-model");
+    expect(agents.setModel).not.toHaveBeenCalled();
     expect(agents.launch).toHaveBeenCalledWith(expect.objectContaining({ arguments: ["--model", "new-model"],
       resumeSessionId: "native", profileConfigPath: "/synthetic/account", groupId: session.groupId }));
     expect(replaced).toHaveBeenLastCalledWith("replacement");
+  } finally { await act(async () => root.unmount()); }
+});
+
+it.each(["missing id", "launch failed", "queued", "sent", "send failed"])("keeps model labels consistent: %s", async scenario => {
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const resume = scenario === "missing id" || scenario === "launch failed";
+  const session = fakeSession({ sessionId: "current", definitionId: resume ? "codex" : "claude",
+    model: "old", capturedSessionId: scenario === "missing id" ? null : "native" });
+  const agents = fakeAgentApi({ launch: vi.fn().mockRejectedValue(new Error("launch failed")) });
+  if (scenario === "queued") vi.mocked(agents.enqueue).mockResolvedValue({ depth: 1, queueId: "pending" });
+  if (scenario === "send failed") vi.mocked(agents.enqueue).mockRejectedValue(new Error("send failed"));
+  const notice = vi.fn();
+  invoke.mockResolvedValue([{ value: "new", label: "New" }]);
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><SessionModelPicker session={session}
+      agents={agents} disabled={false} onNotice={notice} onReplaced={vi.fn()} /></I18nProvider>));
+    await act(async () => props(allNodes(host).find(node => props(node)?.className === "session-composer__model")!).onClick());
+    await act(async () => props(allNodes(host).find(node => props(node)?.title === "new")!).onClick());
+    if (scenario === "sent") expect(agents.setModel).toHaveBeenCalledWith("current", "new", "old");
+    else expect(agents.setModel).not.toHaveBeenCalled();
+    if (!resume) expect(agents.enqueue).toHaveBeenCalledWith("current", "/model new");
+    if (scenario === "missing id") expect(agents.disconnect).not.toHaveBeenCalled();
+    if (resume || scenario === "send failed") expect(notice).toHaveBeenLastCalledWith(expect.any(String));
   } finally { await act(async () => root.unmount()); }
 });
 

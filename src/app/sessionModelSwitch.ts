@@ -13,7 +13,7 @@ export function withModel(launchArguments: readonly string[], model: string): st
     if (argument.startsWith("--model=")) continue;
     kept.push(argument);
   }
-  return [...kept, "--model", model];
+  return model ? [...kept, "--model", model] : kept;
 }
 
 /**
@@ -38,9 +38,7 @@ export function modelSwitchRequest(session: AgentSessionSummary, model: string):
     executable: session.executable,
     // A proxy session keeps its connection arguments; anything else may only
     // carry the model when it resumes.
-    arguments: launchedThroughCliProxy(session.launchArguments)
-      ? withModel(session.launchArguments, model)
-      : ["--model", model],
+    arguments: withModel(launchedThroughCliProxy(session.launchArguments) ? session.launchArguments : [], model),
     resumeSessionId: session.capturedSessionId,
     groupId: session.groupId,
     restoreExistingSession: true,

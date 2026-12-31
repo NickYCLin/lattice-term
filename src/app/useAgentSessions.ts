@@ -729,7 +729,7 @@ export interface AgentApi {
   refreshCatalog: () => Promise<void>;
   launch: (request: AgentLaunchRequest) => Promise<AgentSessionSummary>;
   /** Updates the local model label while the CLI confirms the change. */
-  setModel: (sessionId: string, model: string | null) => void;
+  setModel: (sessionId: string, model: string | null, previousModel: string | null) => void;
   /** Renames a CLI group's tab label; persists so a reload keeps it. */
   rename: (sessionId: string, label: string) => Promise<AgentSessionSummary>;
   savePlan: (draft: AgentLaunchPlanDraft) => Promise<AgentLaunchPlan>;
@@ -1444,10 +1444,11 @@ export function useAgentSessions(): AgentApi {
   }, []);
   launchRef.current = launch;
 
-  const setModel = useCallback((sessionId: string, model: string | null) => {
+  const setModel = useCallback((sessionId: string, model: string | null, previousModel: string | null) => {
     setSessions((current) =>
       current.map((session) =>
-        session.sessionId === sessionId ? { ...session, model } : session,
+        session.sessionId === sessionId && session.model === previousModel && !session.closedReason
+          ? { ...session, model } : session,
       ),
     );
   }, []);

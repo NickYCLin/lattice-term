@@ -35,6 +35,13 @@ describe("withModel", () => {
 });
 
 describe("modelSwitchRequest", () => {
+  it("removes the model flag when resuming with the default", () => {
+    expect(modelSwitchRequest(session(), "")?.arguments).toEqual([]);
+    const connection = cliProxyLaunchArguments("http://127.0.0.1:8317");
+    expect(modelSwitchRequest(session({ launchArguments: [...connection, "-m", "old"] }), "")?.arguments)
+      .toEqual(connection);
+  });
+
   it("resumes the same conversation in the same tab on the new model", () => {
     expect(modelSwitchRequest(session(), "gpt-6")).toMatchObject({
       definitionId: "codex",
