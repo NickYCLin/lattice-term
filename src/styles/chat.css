@@ -1242,6 +1242,7 @@ button.chat-chip:hover {
 .session-composer__toolbar > .button,
 .session-composer__toolbar > .icon-button { min-height: 1.875rem; }
 .session-composer__toolbar > :first-child { margin-left: calc(var(--space-1) * -1); }
+.session-composer__shortcut { margin-right: auto; color: var(--text-faint); font-size: var(--text-2xs); white-space: nowrap; }
 
 .session-composer__access {
   display: inline-flex;

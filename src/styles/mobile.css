@@ -157,6 +157,18 @@
 .app--mobile .field-grid { grid-template-columns: minmax(0, 1fr); }
 .app--mobile .palette { max-height: 100%; }
 
+/* Keep the composer hint readable without squeezing touch controls. */
+.app--mobile .session-composer__shortcut {
+  flex: 1 0 100%;
+  order: -1;
+  margin: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+.app--mobile .session-composer__toolbar { gap: var(--space-1); }
+.app--mobile .session-composer__toolbar > .button,
+.app--mobile .session-composer__toolbar > .icon-button { min-width: 2.75rem; }
+
 .app--mobile .sftp-actions { flex-wrap: wrap; }
 .app--mobile .sftp-path { min-width: 0; }
 .app--mobile .sftp-path .input { height: 2.75rem; min-width: 0; }

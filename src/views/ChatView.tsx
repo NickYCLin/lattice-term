@@ -1571,6 +1571,7 @@ export function ThreadPane({
               rows={2}
             />
             <div className="session-composer__toolbar">
+              <span className="session-composer__shortcut" aria-hidden="true">{t(running ? "chat.queue.shortcut" : "chat.composer.shortcut")}</span>
               <BackgroundHistoryPicker disabled={steering} onAttach={report=>{chat.createThread({definitionId:thread.definitionId,workingDirectory:thread.workingDirectory,permission:thread.permission,model:thread.model,accountProfileId:thread.accountProfileId,provider:thread.provider,proxyId:thread.proxyId,browserEnabled:thread.browserEnabled,title:t("memory.backgroundThread"),handoff:{sourceDefinitionId:"background",transcript:report.text}});}}/>
               <ComposerAttachments disabled={steering || pastingImage} onChoose={kind => { void chooseAttachments(kind); }}>
                 <ChatSkillPicker
