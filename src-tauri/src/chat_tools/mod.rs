@@ -486,7 +486,7 @@ async fn dispatch(
                     .as_array()
                     .is_some_and(|modes| modes.iter().any(|mode| mode == "local"))
                 {
-                    status["localHint"] = json!("尚未分享本機分頁。若要操作既有 Chrome、Edge 或 WebRDP，請使用者在此對話的 LatticeTerm Browser → 本機 → Chrome 或 Edge → 分享此分頁，然後重新查詢 browser_targets。不要從沙盒推斷登入狀態，也不需要另開 SSH。");
+                    status["localHint"] = json!("尚未分享本機分頁。若要操作既有 Chrome、Edge 或 WebRDP，請使用者在此對話的 LatticeTerm Browser → 本機 選 Chrome 或 Edge。只有一個可用分頁時會自動連接；有多個時請點選目標分頁。然後重新查詢 browser_targets。不要從沙盒推斷登入狀態，也不需要另開 SSH。");
                 }
                 Ok(status)
             }
@@ -708,7 +708,10 @@ mod tests {
         let status: Value =
             serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(status["available"], json!(["embedded"]));
-        assert!(status["localHint"].as_str().unwrap().contains("分享此分頁"));
+        let hint = status["localHint"].as_str().unwrap();
+        assert!(hint.contains("自動連接"));
+        assert!(hint.contains("點選目標分頁"));
+        assert!(!hint.contains("分享此分頁"));
     }
     #[tokio::test]
     async fn external_browser_is_restricted_rotatable_and_independently_revocable() {
