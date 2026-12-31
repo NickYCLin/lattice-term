@@ -77,6 +77,7 @@ export function fakeAgentApi(overrides: Partial<AgentApi> = {}): AgentApi {
     planRecovery: null,
     refreshCatalog: vi.fn(async () => {}),
     launch: vi.fn(async () => fakeSession()),
+    setModel: vi.fn(),
     rename: vi.fn(async () => fakeSession()),
     savePlan: vi.fn(async () => {
       throw new Error("not in this test");

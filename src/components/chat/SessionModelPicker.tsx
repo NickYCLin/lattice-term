@@ -93,6 +93,8 @@ export function SessionModelPicker({ session, agents, disabled, onNotice, onRepl
     switchingRef.current = true;
     onNotice(null);
     setSwitching(true);
+    const previousModel = session.model;
+    agents.setModel(session.sessionId, model);
     try {
       if (switchesModelInPlace(session) && !session.closedReason) {
         await agents.enqueue(session.sessionId, `/model ${model}`);
@@ -113,6 +115,7 @@ export function SessionModelPicker({ session, agents, disabled, onNotice, onRepl
       onReplaced(next.sessionId);
       await agents.disconnect(session.sessionId).catch(() => undefined);
     } catch (reason) {
+      agents.setModel(session.sessionId, previousModel);
       onNotice(t("sessionChat.model.failed", { detail: errorText(reason) }));
     } finally {
       switchingRef.current = false;

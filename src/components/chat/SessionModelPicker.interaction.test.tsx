@@ -39,6 +39,7 @@ it("opens the model menu during a running turn and permits switching once the se
     choice = allNodes(host).find(node => props(node)?.role === "menuitemradio" && props(node).title === "new-model")!;
     expect(props(choice).disabled).toBe(false);
     await act(async () => props(choice).onClick());
+    expect(agents.setModel).toHaveBeenCalledWith("current", "new-model");
     expect(agents.launch).toHaveBeenCalledWith(expect.objectContaining({ arguments: ["--model", "new-model"],
       resumeSessionId: "native", profileConfigPath: "/synthetic/account", groupId: session.groupId }));
     expect(replaced).toHaveBeenLastCalledWith("replacement");

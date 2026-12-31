@@ -728,6 +728,8 @@ export interface AgentApi {
   planRecovery: AgentPlanRecovery | null;
   refreshCatalog: () => Promise<void>;
   launch: (request: AgentLaunchRequest) => Promise<AgentSessionSummary>;
+  /** Updates the local model label while the CLI confirms the change. */
+  setModel: (sessionId: string, model: string | null) => void;
   /** Renames a CLI group's tab label; persists so a reload keeps it. */
   rename: (sessionId: string, label: string) => Promise<AgentSessionSummary>;
   savePlan: (draft: AgentLaunchPlanDraft) => Promise<AgentLaunchPlan>;
@@ -1442,6 +1444,14 @@ export function useAgentSessions(): AgentApi {
   }, []);
   launchRef.current = launch;
 
+  const setModel = useCallback((sessionId: string, model: string | null) => {
+    setSessions((current) =>
+      current.map((session) =>
+        session.sessionId === sessionId ? { ...session, model } : session,
+      ),
+    );
+  }, []);
+
   const rename = useCallback(async (sessionId: string, label: string) => {
     const { invoke } = await core();
     const updated = await invoke<AgentSessionSummary>("agent_rename", {
@@ -1810,6 +1820,7 @@ export function useAgentSessions(): AgentApi {
     planRecovery,
     refreshCatalog,
     launch,
+    setModel,
     rename,
     savePlan,
     renameWorkspace,
