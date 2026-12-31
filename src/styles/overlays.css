@@ -635,10 +635,10 @@
 .palette {
   display: flex;
   flex-direction: column;
-  width: min(38rem, 100%);
-  max-height: 70vh;
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: min(72vh, 42rem);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
+  border-radius: 16px;
   background-color: var(--surface-overlay);
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);
   box-shadow: var(--shadow-3);
@@ -650,7 +650,9 @@
   display: flex;
   align-items: center;
   gap: var(--control-icon-text-gap);
+  min-height: 3.75rem;
   padding: var(--space-4) var(--space-5);
+  background: var(--surface-solid);
   border-bottom: 1px solid var(--line);
   color: var(--text-faint);
 }
@@ -685,7 +687,7 @@
   gap: var(--control-icon-text-gap);
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  min-height: 2.375rem;
+  min-height: 2.625rem;
   border-radius: var(--radius-md);
   color: var(--text-muted);
   text-align: left;
@@ -694,6 +696,7 @@
 .palette__item.is-active {
   background: var(--surface-selected);
   color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .palette__icon {

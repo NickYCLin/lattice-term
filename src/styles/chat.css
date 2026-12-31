@@ -442,9 +442,10 @@
      its settings and panels inside the pane instead. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 92%, var(--canvas));
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 70%, transparent);
 }
 
 .chat-header__title {
@@ -790,10 +791,14 @@ button.chat-chip:hover {
 .chat-card {
   border: 1px solid var(--line);
   border-left-width: 3px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface);
   font-size: var(--text-sm);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--duration-fast) var(--ease), background-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
 }
+
+.chat-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-2); }
 
 .chat-card > summary,
 .chat-card__head {
@@ -807,6 +812,8 @@ button.chat-chip:hover {
 .chat-card > summary {
   cursor: pointer;
 }
+
+.chat-card > summary:hover { background: var(--surface-hover); }
 
 .chat-card > summary::-webkit-details-marker {
   display: none;
@@ -958,18 +965,19 @@ button.chat-chip:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  max-width: 52rem;
+  max-width: 56rem;
   margin: 0 auto;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, var(--accent));
   border-radius: var(--radius-lg);
   background: var(--surface-solid);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-2);
   transition: border-color var(--duration-fast) var(--ease);
 }
 
 .chat-composer__box:focus-within {
   border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-2);
 }
 
 .chat-composer__box.is-file-dragging {
@@ -1027,7 +1035,7 @@ button.chat-chip:hover {
 
 .chat-composer__input {
   width: 100%;
-  min-height: 3rem;
+  min-height: 3.25rem;
   max-height: 16rem;
   padding: var(--space-1) 0;
   border: 0;
