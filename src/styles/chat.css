@@ -656,10 +656,10 @@ button.chat-chip:hover {
 .chat-workspace { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-thread-pane { container-type: inline-size; }
 @container (min-width: 800px) {
-  .chat-workspace--tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .chat-workspace--tools > .chat-tools { min-width: 0; max-height: none; margin-inline: 0 12px; }
+  .chat-workspace--tools { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(22rem, 0.95fr); gap: var(--space-3); }
+  .chat-workspace--tools > .chat-tools { min-width: 0; max-height: none; margin: 0; border-radius: var(--radius-md); }
   .chat-workspace--tools > .chat-tools:has(.chat-tools__screen--expanded) { max-height: none; }
-  .chat-workspace--tools:has(.chat-tools__screen--expanded) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .chat-workspace--tools:has(.chat-tools__screen--expanded) { grid-template-columns: minmax(0, 1fr) minmax(24rem, 1.6fr); }
 }
 
 .chat-messages {
