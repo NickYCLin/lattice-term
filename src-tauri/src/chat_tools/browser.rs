@@ -560,16 +560,15 @@ pub async fn action(id: &str, action: &str, args: Value) -> Result<Value, String
     if args["mode"].as_str().is_some_and(|mode| mode != "embedded") {
         return Err("連線已中斷。".into());
     }
-    if args["inputOnly"] == true {
-        if !matches!(
+    let input = args["inputOnly"] == true;
+    if input
+        && (!matches!(
             action,
             "click" | "move" | "drag" | "type" | "key" | "scroll"
-        ) || !args["tabId"].is_string()
-        {
-            return Err("瀏覽器輸入必須指定分頁及有效操作。".into());
-        }
+        ) || !args["tabId"].is_string())
+    {
+        return Err("瀏覽器輸入必須指定分頁及有效操作。".into());
     }
-    let input = args["inputOnly"] == true;
     let slot = if input {
         existing(id).await.ok_or("瀏覽器已關閉。")?
     } else {
@@ -1045,6 +1044,21 @@ mod tests {
             retry_startup_timeout::<u16>(|| attempts.next().unwrap()),
             Err("spawn failed".to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn preview_input_requires_tab_and_supported_action() {
+        let id = "test-browser-invalid-preview-input";
+        for (kind, args) in [
+            ("type", json!({"inputOnly":true,"text":"test"})),
+            ("navigate", json!({"inputOnly":true,"tabId":"A"})),
+        ] {
+            assert_eq!(
+                action(id, kind, args).await.unwrap_err(),
+                "瀏覽器輸入必須指定分頁及有效操作。"
+            );
+        }
+        assert!(!registry().lock().await.contains_key(id));
     }
 
     #[tokio::test]
