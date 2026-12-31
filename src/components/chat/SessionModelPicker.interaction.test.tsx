@@ -120,6 +120,25 @@ it.each(["missing id", "launch failed", "queued", "sent", "send failed"])("keeps
   } finally { await act(async () => root.unmount()); }
 });
 
+it.each(["codex", "gemini", "claude"])("marks the default model and skips reselecting it for %s", async definitionId => {
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const session = fakeSession({ definitionId, model: null, capturedSessionId: "native" });
+  const agents = fakeAgentApi();
+  invoke.mockResolvedValue([{ value: "", label: "Default" }]);
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><SessionModelPicker session={session}
+      agents={agents} disabled={false} onNotice={vi.fn()} onReplaced={vi.fn()} /></I18nProvider>));
+    await act(async () => props(allNodes(host).find(node => props(node)?.className === "session-composer__model")!).onClick());
+    const choice = allNodes(host).find(node => props(node)?.role === "menuitemradio")!;
+    expect(props(choice)["aria-checked"]).toBe(true);
+    await act(async () => props(choice).onClick());
+    expect(agents.disconnect).not.toHaveBeenCalled();
+    expect(agents.launch).not.toHaveBeenCalled();
+    expect(agents.enqueue).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
 it("shows brand groups and tier order while preserving the current model and default choice", async () => {
   const host = installHostDom();
   const root = createRoot(host as unknown as Element);

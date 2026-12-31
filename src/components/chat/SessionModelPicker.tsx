@@ -46,7 +46,8 @@ export function SessionModelPicker({ session, agents, disabled, onNotice, onRepl
   const settings = useCliProxySettings();
   const endpoint = proxyId ? settings.proxies.find(proxy => proxy.id === proxyId) ?? null : null;
   const proxyModels = useCliProxyModels(endpoint, open && proxyId !== null);
-  const current = modelDisplayLabel(session.model ?? "", session.model, t("chat.model.default"));
+  const currentModel = session.model ?? "";
+  const current = modelDisplayLabel(currentModel, session.model, t("chat.model.default"));
 
   useEffect(() => {
     if (!open || proxyId !== null || accountChoices.state !== "idle") return;
@@ -89,7 +90,7 @@ export function SessionModelPicker({ session, agents, disabled, onNotice, onRepl
   async function pick(model: string) {
     if (disabled || switchingRef.current) return;
     setOpen(false);
-    if (model === session.model && !session.closedReason) return;
+    if (model === currentModel && !session.closedReason) return;
     switchingRef.current = true;
     onNotice(null);
     setSwitching(true);
@@ -127,7 +128,7 @@ export function SessionModelPicker({ session, agents, disabled, onNotice, onRepl
   const modelGroups = choices.state === "ready" ? groupPickerModels(choices.models.filter(model => model.value),
     model => ({ id: model.value, ownedBy: model.ownedBy })) : [];
   const renderModel = (model: PickerChoice) => (
-    <button key={model.value} type="button" role="menuitemradio" aria-checked={model.value === session.model}
+    <button key={model.value} type="button" role="menuitemradio" aria-checked={model.value === currentModel}
       disabled={disabled || switching} title={model.value} onClick={() => void pick(model.value)}>
       {modelDisplayLabel(model.value, model.label, t("chat.model.default"))}
     </button>
