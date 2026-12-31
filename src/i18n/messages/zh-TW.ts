@@ -3360,6 +3360,8 @@ export const zhTW = {
   "chat.targets.localHint": "點 Chrome 或 Edge 時，若只有一個可用分頁，會直接分享給這個對話；有多個分頁時，請點要分享的分頁。Chrome 可在 chrome://inspect/#remote-debugging 啟用偵錯。也可用獨立設定檔啟動瀏覽器（--remote-debugging-port=9222 --user-data-dir=專用目錄），輸入 9222 後選擇分頁。",
   "chat.targets.tunnel": "選擇已驗證指紋並儲存密碼的直連 SSH 主機，連接遠端 127.0.0.1:9222。已有手動轉送時，直接輸入本機連接埠。",
   "chat.targets.connecting": "連線中，請留意瀏覽器的授權提示。",
+  "chat.targets.refresh": "重新整理分頁",
+  "chat.targets.expired": "分頁清單已過期，請重新整理分頁。",
   "chat.targets.ready": "已連線，請在兩分鐘內選擇要分享的分頁。",
   "chat.targets.scope": "啟用瀏覽器工具後，助理可切換至已分享的分頁，讀取及操作登入中的網頁。切回內建不會撤銷分享。",
   "chat.targets.sandboxHint": "助理透過瀏覽器工具操作 Windows 沙盒中的專用 Edge 分頁。桌面控制是獨立權限。",

@@ -134,6 +134,43 @@ it("keeps browser controls usable during polling and ignores stale preview frame
   }
 });
 
+it("refreshes expired choices without granting the remaining tab or attaching after close", async () => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const page = { id: "A", url: "https://example.org/", title: "Example" };
+  let finish!: (pages: typeof page[]) => void;
+  const discover = vi.fn().mockResolvedValueOnce([page, { ...page, id: "B", title: "Other" }])
+    .mockResolvedValueOnce([page]).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  vi.mocked(invoke).mockImplementation(async (_name, args) => {
+    if (args && "action" in args && args.action === "discover") return discover(args.args);
+    return null;
+  });
+  const click = (label: string) => act(async () => props(allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === label)!).onClick());
+  vi.useFakeTimers();
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
+    await click("本機");
+    await click("Edge");
+    expect(host.textContent).toContain("example.org · Other");
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(host.textContent).toContain("分頁清單已過期");
+    expect(host.textContent).not.toContain("example.org");
+    await click("重新整理分頁");
+    expect(discover).toHaveBeenNthCalledWith(2, { mode: "local", product: "edge" });
+    expect(host.textContent).toContain("example.org · Example");
+    expect(host.textContent).not.toContain("分頁清單已過期");
+    await click("Chrome");
+    await act(async () => root.unmount());
+    await act(async () => finish([page]));
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: "attach" }));
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    restore();
+  }
+});
+
 it("shares only a selected browser tab and restores embedded controls on disconnect", async () => {
   const restore = installFakeStorage();
   const host = installHostDom();
@@ -176,7 +213,10 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     await click("操作歷程");
     await click("遠端");
     await click("SSH · Lab / Demo");
-    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "discover", args: { mode: "remote", profileId: "fixture" } });
+    await click("重新整理分頁");
+    expect(vi.mocked(invoke).mock.calls.filter(([, args]) => args && "action" in args && args.action === "discover").map(([, args]) => args && "args" in args && args.args)).toEqual([
+      { mode: "remote", profileId: "fixture" }, { mode: "remote", profileId: "fixture" },
+    ]);
     expect(props(button("內建"))["aria-pressed"]).toBe(true);
     expect(button("分享此分頁")).toBeDefined();
     expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: "attach" }));
@@ -201,7 +241,8 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "foreground", args: { mode: "local", tabId: "A" } });
     expect(button("＋")).toBeUndefined();
     await click("再分享分頁");
-    expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "rediscover", args: { mode: "local", tabId: "A" } });
+    await click("重新整理分頁");
+    expect(invoke).toHaveBeenLastCalledWith("chat_browser_action", { threadId: "t1", action: "rediscover", args: { mode: "local", tabId: "A" } });
     await click("example.org · Other");
     expect(props(button("本機 · Other"))["aria-pressed"]).toBe(true);
     expect(props(button("本機 · Example"))["aria-pressed"]).toBe(false);

@@ -3447,6 +3447,8 @@ export const en: Messages = {
   "chat.targets.localHint": "Click Chrome or Edge to share its only available tab with this conversation. If there are several, click the tab you want to share. For Chrome, allow debugging at chrome://inspect/#remote-debugging. Alternatively start with --remote-debugging-port=9222 --user-data-dir=dedicated-directory, enter 9222, and choose a tab.",
   "chat.targets.tunnel": "Choose a direct SSH host with a verified fingerprint and saved password to reach remote 127.0.0.1:9222, or enter the local port of an existing tunnel.",
   "chat.targets.connecting": "Connecting. Check the browser for a permission prompt.",
+  "chat.targets.refresh": "Refresh tabs",
+  "chat.targets.expired": "The tab list expired. Refresh tabs to select a page.",
   "chat.targets.ready": "Connected. Choose a tab to share within two minutes.",
   "chat.targets.scope": "With browser tools enabled the assistant can switch to shared tabs and read or operate signed-in pages. Switching back does not revoke access.",
   "chat.targets.sandboxHint": "The assistant uses browser tools on one dedicated Edge tab in Windows Sandbox. Desktop access is separate.",
