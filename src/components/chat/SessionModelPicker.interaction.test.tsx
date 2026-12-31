@@ -3,17 +3,67 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { allNodes, installHostDom, props } from "../agents/testFixtures/interactionDom";
 import { fakeAgentApi, fakeSession } from "../../app/testFixtures/agentApis";
+import { useAgentSessions } from "../../app/useAgentSessions";
 import { I18nProvider } from "../../i18n";
 import { SessionModelPicker } from "./SessionModelPicker";
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+const { invoke, listeners } = vi.hoisted(() => ({
+  invoke: vi.fn(), listeners: new Map<string, (event: { payload: unknown }) => void>(),
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, callback: (event: { payload: unknown }) => void) => {
+    listeners.set(name, callback);
+    return () => listeners.delete(name);
+  },
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../../app/nativeRuntime", () => ({ hasDesktopBackend: () => true }));
 vi.mock("../../app/useCliProxyApi", () => ({
   useCliProxySettings: () => ({ proxies: [] }),
   useCliProxyModels: () => ({ state: "idle" }),
 }));
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); invoke.mockReset(); listeners.clear(); });
+
+it.each(["before", "after"])("renders the CLI model arriving %s the send receipt without changing another session", async timing => {
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const report = () => listeners.get("agent://model")!({ payload: { sessionId: "current", model: "reported" } });
+  invoke.mockImplementation(async command => {
+    switch (command) {
+      case "agent_sessions": return ["current", "other"].map(sessionId =>
+        fakeSession({ sessionId, definitionId: "claude", model: "old" }));
+      case "agent_catalog":
+      case "agent_output_snapshots": return [];
+      case "agent_default_working_directory": return "/workspace";
+      case "agent_plan_snapshot": return { plans: [], workspaceName: "Workspace", mcpLaunch: false };
+      case "agent_mcp_plans_sync": return false;
+      case "agent_chat_models": return [{ value: "new", label: "New" }];
+      case "agent_enqueue":
+        if (timing === "before") report();
+        return { depth: 0, queueId: null };
+      default: throw new Error(command);
+    }
+  });
+  function Workspace() {
+    const agents = useAgentSessions();
+    return agents.sessions.map(session => <SessionModelPicker key={session.sessionId} session={session}
+      agents={agents} disabled={false} onNotice={vi.fn()} onReplaced={vi.fn()} />);
+  }
+  const labels = () => allNodes(host).filter(node => props(node)?.className === "session-composer__model-label")
+    .map(node => node.textContent);
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><Workspace /></I18nProvider>));
+    expect(labels()).toEqual(["old", "old"]);
+    await act(async () => props(allNodes(host).find(node => props(node)?.className === "session-composer__model")!).onClick());
+    await act(async () => props(allNodes(host).find(node => props(node)?.title === "new")!).onClick());
+    expect(invoke).toHaveBeenCalledWith("agent_enqueue", expect.objectContaining({ sessionId: "current" }));
+    if (timing === "after") {
+      expect(labels()).toEqual(["new", "old"]);
+      await act(async () => report());
+    }
+    expect(labels()).toEqual(["reported", "old"]);
+  } finally { await act(async () => root.unmount()); }
+});
 
 it("opens the model menu during a running turn and permits switching once the session is ready", async () => {
   const host = installHostDom();
