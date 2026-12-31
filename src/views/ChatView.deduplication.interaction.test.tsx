@@ -134,6 +134,48 @@ it("keeps browser controls usable during polling and ignores stale preview frame
   }
 });
 
+it("keeps preview polling, toolbar input and tab changes ordered during slow input", async () => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  vi.useFakeTimers();
+  const sent: string[] = [];
+  let release!: () => void;
+  let count = 0;
+  const tabs = [{ id: "A", title: "First", url: "https://example.com" }, { id: "B", title: "Second", url: "https://example.org" }];
+  vi.mocked(invoke).mockImplementation(async (_name, args) => {
+    if (!args || !("action" in args)) return null;
+    if (args.action === "preview") return { tabId: "A", tabs, image: "frame" + ++count, width: 800, height: 600 };
+    if (args.action === "key") {
+      sent.push((args.args as { key: string }).key);
+      if (sent.length === 1) await new Promise<void>(resolve => { release = resolve; });
+    }
+    if (args.action === "activate_tab") sent.push("activate");
+    return null;
+  });
+  const button = (label: string) => allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === label)!;
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
+    const screen = allNodes(host).find(node => node.tagName === "IMG")!;
+    const press = (key: string) => props(screen).onKeyDown({ key, nativeEvent: {}, stopPropagation: vi.fn(), preventDefault: vi.fn() });
+    await act(async () => {
+      press("a");
+      props(button("Enter")).onClick();
+      for (let i = 0; i < 80; i++) press("x");
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(props(screen).src).toContain("frame2");
+    await act(async () => { props(button("Second")).onClick(); });
+    expect(sent).toEqual(["a"]);
+    await act(async () => release());
+    expect(sent).toEqual(["a", "Enter", ...Array(80).fill("x"), "activate"]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    restore();
+  }
+});
+
 it.each(["解除分享", "中斷所有分享"])("%s cancels queued keys without waiting for an in-flight key", async label => {
   const restore = installFakeStorage();
   const host = installHostDom();
@@ -154,10 +196,17 @@ it.each(["解除分享", "中斷所有分享"])("%s cancels queued keys without 
       for (const value of ["Enter", "Tab"]) props(screen).onKeyDown({ key: value, stopPropagation: vi.fn(), nativeEvent: {}, preventDefault: vi.fn() });
     });
     expect(key).toHaveBeenCalledTimes(1);
-    await act(async () => props(allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === label)!).onClick());
+    const button = (name: string) => allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === name)!;
+    if (label === "解除分享") {
+      await act(async () => { props(button("內建")).onClick(); });
+      expect(props(button("內建")).disabled).toBe(true);
+    }
+    expect(props(button(label)).disabled).toBe(false);
+    await act(async () => props(button(label)).onClick());
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: label === "解除分享" ? "revoke" : "disconnect" }));
     await act(async () => finish());
     expect(key).toHaveBeenCalledTimes(1);
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: "select" }));
   } finally {
     await act(async () => root.unmount());
     restore();

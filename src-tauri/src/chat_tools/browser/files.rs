@@ -211,8 +211,9 @@ async fn on_tab(
     if super::routes::status(id).await["active"] != "embedded" {
         return Err(CHANGED.into());
     }
-    let browsers = super::registry().lock().await;
-    let browser = browsers.get(id).ok_or(CHANGED)?;
+    let slot = super::existing(id).await.ok_or(CHANGED)?;
+    let guard = super::lock_slot(id, &slot).await.map_err(|_| CHANGED)?;
+    let browser = guard.as_ref().ok_or(CHANGED)?;
     let tab = args["tabId"].as_str().ok_or(CHANGED)?;
     let page = super::selected_page(&super::targets(browser.port).await?, Some(tab))?;
     if !super::routes::shareable(&page) {
@@ -319,7 +320,7 @@ pub(crate) async fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{action, cdp, close, fixture_server, registry, routes, targets};
+    use super::super::{action, cdp, close, existing, fixture_server, lock_slot, routes, targets};
     use super::*;
 
     #[test]
@@ -357,7 +358,8 @@ mod tests {
         let result=async {
             let url=format!("http://127.0.0.1:{port}/");
             action(id,"navigate",json!({"url":url})).await?;
-            let browser_port=registry().lock().await.get(id).unwrap().port;
+            let slot = existing(id).await.unwrap();
+            let browser_port = lock_slot(id, &slot).await?.as_ref().unwrap().port;
             let page=targets(browser_port).await?.remove(0);
             let tab=&page["id"];
             for mode in ["embedded","local"] {

@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::Mutex;
@@ -40,10 +40,49 @@ impl Drop for Browser {
         let _ = self.child.wait();
     }
 }
-static BROWSERS: OnceLock<Mutex<HashMap<String, Browser>>> = OnceLock::new();
-fn registry() -> &'static Mutex<HashMap<String, Browser>> {
+type BrowserSlot = Arc<Mutex<Option<Browser>>>;
+static BROWSERS: OnceLock<Mutex<HashMap<String, BrowserSlot>>> = OnceLock::new();
+fn registry() -> &'static Mutex<HashMap<String, BrowserSlot>> {
     BROWSERS.get_or_init(Mutex::default)
 }
+
+// Reserve capacity before launching, but never wait for Chromium under the map lock.
+async fn reserve(id: &str) -> Result<BrowserSlot, String> {
+    super::checked_id(id)?;
+    let mut browsers = registry().lock().await;
+    if let Some(slot) = browsers.get(id) {
+        return Ok(slot.clone());
+    }
+    if browsers.len() >= 16 {
+        // A cancelled or failed launch can leave an idle empty slot.
+        browsers.retain(|_, slot| {
+            Arc::strong_count(slot) > 1 || !slot.try_lock().is_ok_and(|b| b.is_none())
+        });
+        if browsers.len() >= 16 {
+            return Err("請先關閉不再使用的對話瀏覽器。".into());
+        }
+    }
+    Ok(browsers.entry(id.into()).or_default().clone())
+}
+
+async fn existing(id: &str) -> Option<BrowserSlot> {
+    registry().lock().await.get(id).cloned()
+}
+
+async fn lock_slot(
+    id: &str,
+    slot: &BrowserSlot,
+) -> Result<tokio::sync::OwnedMutexGuard<Option<Browser>>, String> {
+    let guard = slot.clone().lock_owned().await;
+    if !existing(id)
+        .await
+        .is_some_and(|current| Arc::ptr_eq(&current, slot))
+    {
+        return Err("瀏覽器已關閉。".into());
+    }
+    Ok(guard)
+}
+
 fn executable() -> Result<PathBuf, String> {
     for name in [
         "google-chrome-stable",
@@ -153,28 +192,22 @@ fn launch_once() -> Result<Option<Browser>, String> {
         std::thread::sleep(remaining.min(Duration::from_millis(50)));
     }
 }
-pub async fn ensure(id: &str) -> Result<(), String> {
-    super::checked_id(id)?;
-    let mut browsers = registry().lock().await;
-    if let Some(browser) = browsers.get_mut(id) {
-        if browser
+async fn ensure(browser: &mut Option<Browser>) -> Result<u16, String> {
+    if let Some(running) = browser {
+        if running
             .child
             .try_wait()
             .map_err(|e| e.to_string())?
             .is_none()
         {
-            return Ok(());
+            return Ok(running.port);
         }
-        browsers.remove(id);
+        *browser = None;
     }
-    if browsers.len() >= 16 {
-        return Err("請先關閉不再使用的對話瀏覽器。".into());
-    }
-    let browser = tokio::task::spawn_blocking(launch)
+    let started = tokio::task::spawn_blocking(launch)
         .await
         .map_err(|e| e.to_string())??;
-    browsers.insert(id.into(), browser);
-    Ok(())
+    Ok(browser.insert(started).port)
 }
 /// Playwright connects only when a browser tool is called. This lightweight
 /// discovery endpoint starts Chromium on its first /json/version request.
@@ -259,7 +292,7 @@ async fn serve_discovery(
     }
     let result = async {
         // Closing an endpoint must not race a late Chromium launch.
-        let browser_port = {
+        let slot = {
             let endpoints = cdp_endpoints().lock().await;
             if !endpoints
                 .get(id)
@@ -267,13 +300,11 @@ async fn serve_discovery(
             {
                 return Err("closed endpoint".to_string());
             }
-            ensure(id).await?;
-            registry()
-                .lock()
-                .await
-                .get(id)
-                .ok_or("browser closed")?
-                .port
+            reserve(id).await?
+        };
+        let browser_port = {
+            let mut browser = lock_slot(id, &slot).await?;
+            ensure(&mut browser).await?
         };
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -319,7 +350,10 @@ pub async fn close(id: &str) {
     if let Some(endpoint) = cdp_endpoints().lock().await.remove(id) {
         endpoint.task.abort();
     }
-    registry().lock().await.remove(id);
+    let removed = registry().lock().await.remove(id);
+    if let Some(slot) = removed {
+        slot.lock().await.take();
+    }
 }
 pub async fn close_all() {
     history::clear_all();
@@ -327,7 +361,10 @@ pub async fn close_all() {
     for (_, endpoint) in cdp_endpoints().lock().await.drain() {
         endpoint.task.abort();
     }
-    registry().lock().await.clear();
+    let removed = std::mem::take(&mut *registry().lock().await);
+    for slot in removed.into_values() {
+        slot.lock().await.take();
+    }
 }
 fn browser_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -393,8 +430,11 @@ pub async fn preview(id: &str) -> Result<Value, String> {
             ),
         };
     }
-    let browsers = registry().lock().await;
-    let Some(browser) = browsers.get(id) else {
+    let Some(slot) = existing(id).await else {
+        return Ok(json!({"image":null,"tabs":[],"route":status}));
+    };
+    let guard = lock_slot(id, &slot).await?;
+    let Some(browser) = guard.as_ref() else {
         return Ok(json!({"image":null,"tabs":[],"route":status}));
     };
     let mut frame = browser_action(Target::Embedded(browser.port), "screenshot", json!({})).await?;
@@ -528,12 +568,20 @@ pub async fn action(id: &str, action: &str, args: Value) -> Result<Value, String
         {
             return Err("瀏覽器輸入必須指定分頁及有效操作。".into());
         }
-    } else {
-        ensure(id).await?;
     }
-    let browsers = registry().lock().await;
-    let browser = browsers.get(id).ok_or("瀏覽器已關閉。")?;
-    browser_action(Target::Embedded(browser.port), action, args).await
+    let input = args["inputOnly"] == true;
+    let slot = if input {
+        existing(id).await.ok_or("瀏覽器已關閉。")?
+    } else {
+        reserve(id).await?
+    };
+    let mut browser = lock_slot(id, &slot).await?;
+    let port = if input {
+        browser.as_ref().ok_or("瀏覽器已關閉。")?.port
+    } else {
+        ensure(&mut browser).await?
+    };
+    browser_action(Target::Embedded(port), action, args).await
 }
 
 fn http_url(args: &Value) -> Result<&str, String> {
@@ -963,6 +1011,29 @@ async fn verify_canvas(target: Target<'_>, page: &Value, tab: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn independent_browser_slots_reject_stale_requests_after_close() {
+        let a = "test-browser-slot-a";
+        let b = "test-browser-slot-b";
+        let first = reserve(a).await.unwrap();
+        let held = lock_slot(a, &first).await.unwrap();
+        assert!(Arc::ptr_eq(&first, &reserve(a).await.unwrap()));
+        assert!(first.try_lock().is_err());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let second = reserve(b).await.unwrap();
+            drop(lock_slot(b, &second).await.unwrap());
+            close(b).await;
+        })
+        .await
+        .unwrap();
+        drop(held);
+        close(a).await;
+        let replacement = reserve(a).await.unwrap();
+        assert!(lock_slot(a, &first).await.is_err());
+        assert!(lock_slot(a, &replacement).await.is_ok());
+        close(a).await;
+    }
+
     #[test]
     fn retry_only_once_on_startup_timeout() {
         let mut attempts = [Ok(None), Ok(Some(42))].into_iter();
@@ -1015,7 +1086,9 @@ mod tests {
                 .unwrap_or("")
                 .starts_with("ws://127.0.0.1:")
             {
-                ensure(id).await?;
+                let slot = reserve(id).await?;
+                let mut browser = lock_slot(id, &slot).await?;
+                ensure(&mut browser).await?;
                 return Err(format!("Unexpected browser discovery response: {version}"));
             }
             action(
@@ -1075,8 +1148,9 @@ mod tests {
                     .await
                     .is_err()
             );
-            let browsers = registry().lock().await;
-            let browser = browsers.get(id).unwrap();
+            let slot = existing(id).await.unwrap();
+            let guard = lock_slot(id, &slot).await?;
+            let browser = guard.as_ref().unwrap();
             let page = selected_page(&targets(browser.port).await?, frame["tabId"].as_str())?;
             let value = cdp(
                 browser.port,

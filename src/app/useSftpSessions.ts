@@ -180,12 +180,14 @@ export async function dismissSftpTransfer(
  * remote staging file cannot keep running after the WebView has stopped.
  */
 export async function streamSftpUpload(
-  file: Pick<File, "stream">,
+  file: Pick<File, "stream"> & Partial<Pick<File, "size">>,
   transferId: string,
   invoke: SftpInvoke,
 ): Promise<void> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  let pending = new Uint8Array(0);
+  const capacity = Math.min(file.size || UPLOAD_CHUNK_BYTES, UPLOAD_CHUNK_BYTES);
+  let pending: Uint8Array | undefined;
+  let used = 0;
 
   async function sendChunk(bytes: Uint8Array) {
     await invoke("sftp_upload_chunk", {
@@ -199,20 +201,26 @@ export async function streamSftpUpload(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (value && value.length > 0) {
-        const merged = new Uint8Array(pending.length + value.length);
-        merged.set(pending);
-        merged.set(value, pending.length);
-        pending = merged;
-      }
-      while (pending.length >= UPLOAD_CHUNK_BYTES) {
-        await sendChunk(pending.subarray(0, UPLOAD_CHUNK_BYTES));
-        pending = pending.slice(UPLOAD_CHUNK_BYTES);
+      if (!value?.length) continue;
+      let offset = 0;
+      while (offset < value.length) {
+        if (!used && value.length - offset >= UPLOAD_CHUNK_BYTES) {
+          await sendChunk(value.subarray(offset, offset + UPLOAD_CHUNK_BYTES));
+          offset += UPLOAD_CHUNK_BYTES;
+          continue;
+        }
+        pending ??= new Uint8Array(capacity);
+        const count = Math.min(pending.length - used, value.length - offset);
+        pending.set(value.subarray(offset, offset + count), used);
+        used += count;
+        offset += count;
+        if (used === pending.length) {
+          await sendChunk(pending);
+          used = 0;
+        }
       }
     }
-    if (pending.length > 0) {
-      await sendChunk(pending);
-    }
+    if (pending && used) await sendChunk(pending.subarray(0, used));
     await invoke("sftp_upload_finish", { transferId });
   } catch (reason) {
     try {

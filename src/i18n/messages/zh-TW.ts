@@ -3286,6 +3286,7 @@ export const zhTW = {
   "chat.tools.computerHint": "勾選後送出需求，視窗會最小化，讓助理操作其他應用程式；執行中勾選會立即最小化。回到此視窗即停止後續操作，需重新啟用才會繼續。",
   "chat.tools.noFrame": "開啟瀏覽器或啟用電腦工具後，畫面會即時更新。",
   "chat.tools.type": "輸入到目前焦點欄位",
+  "chat.tools.inputFull": "瀏覽器輸入佇列已滿，剛才的操作未送出。請稍候再試。",
   "chat.tools.sendText": "輸入文字",
   "chat.tools.scrollUp": "向上捲動",
   "chat.tools.scrollDown": "向下捲動",

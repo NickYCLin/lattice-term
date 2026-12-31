@@ -108,6 +108,7 @@ function installHostDom() {
   document.body = container;
   document.documentElement = container;
   const window = {
+    innerWidth: 1280, innerHeight: 800,
     document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {},
     setInterval, clearInterval, setTimeout, clearTimeout,
   };

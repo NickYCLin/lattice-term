@@ -17505,7 +17505,12 @@ notify = ["notify.exe", "turn-ended"]"#,
                     definition_id: "custom".into(),
                     label: "Owned submit unit fixture".into(),
                     executable: system.join("System32/cmd.exe").display().to_string(),
-                    arguments: vec!["/d".into(), "/q".into()],
+                    arguments: vec![
+                        "/d".into(),
+                        "/q".into(),
+                        "/k".into(),
+                        "echo LT_READY".into(),
+                    ],
                     resume_session_id: None,
                     group_id: None,
                     seed_input: None,
@@ -17520,6 +17525,16 @@ notify = ["notify.exe", "turn-ended"]"#,
             )
             .unwrap();
             let entry = registry.get(&session.session_id).unwrap();
+            // Let the original PTY writer answer ConPTY's startup cursor query.
+            // Otherwise its reply can be recorded as input or trigger a flush gate.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !String::from_utf8_lossy(&sink.data.lock().unwrap()).contains("LT_READY") {
+                if Instant::now() >= deadline {
+                    registry.stop_all();
+                    panic!("ConPTY fixture did not finish startup");
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
             entry.summary.lock().unwrap().definition_id = "codex".into();
             // Explicit unit-only attestation; no provider config/model probe.
             entry

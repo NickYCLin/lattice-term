@@ -3373,6 +3373,7 @@ export const en: Messages = {
   "chat.tools.computerHint": "Enable this before sending a task; LatticeTerm minimizes when it starts. Enabling during a turn minimizes immediately. Returning to this window stops further computer actions until enabled again.",
   "chat.tools.noFrame": "Open a browser or enable computer tools to view live frames.",
   "chat.tools.type": "Type into the focused field",
+  "chat.tools.inputFull": "Browser input is backed up. The last input was not sent. Wait for the queue to drain and try again.",
   "chat.tools.sendText": "Type text",
   "chat.tools.scrollUp": "Scroll up",
   "chat.tools.scrollDown": "Scroll down",

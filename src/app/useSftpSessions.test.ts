@@ -39,6 +39,31 @@ describe("SFTP IPC payloads", () => {
     expect(SFTP_MAX_TRANSFER_BYTES).toBe(32 * 1024 * 1024);
   });
 
+  it("preserves bytes across split, full and trailing upload chunks", async () => {
+    const size = 4 * 1024 * 1024;
+    const source = new Uint8Array(2 * size + 3);
+    source.set([1, 2, 3, 4], size - 2);
+    source.set([5, 6, 7, 8], 2 * size - 1);
+    const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        controller.enqueue(source.subarray(0, size - 1));
+        controller.enqueue(source.subarray(size - 1));
+        controller.close();
+      },
+    });
+    const lengths: number[] = [];
+    let offset = 0;
+    await streamSftpUpload({ stream: () => stream }, "upload", async (command, args) => {
+      if (command === "sftp_upload_finish") return;
+      expect(command).toBe("sftp_upload_chunk");
+      const bytes = decodeSftpPayload(String(args?.data));
+      lengths.push(bytes.length);
+      expect(bytes.every((byte, i) => byte === source[offset + i])).toBe(true);
+      offset += bytes.length;
+    });
+    expect(lengths).toEqual([size, size, 3]);
+  });
+
   it("cancels the backend transfer when a chunk cannot be delivered", async () => {
     const commands: string[] = [];
     const invoke = async (command: string) => {
