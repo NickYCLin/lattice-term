@@ -4,6 +4,41 @@
 
 ---
 
+## [2027.1.1](https://github.com/NickYCLin/lattice-term/compare/v2026.12.31...v2027.1.1) (2026-12-31)
+
+
+### 🚀 新增功能
+
+* **browser:** 回報遠端桌面畫布的焦點與滑鼠命中狀態 ([1b7e5cf](https://github.com/NickYCLin/lattice-term/commit/1b7e5cfcc4bba80a85b256e0385660a8738d388d))
+* **browser:** 簡化本機瀏覽器的分頁分享 ([3e0683f](https://github.com/NickYCLin/lattice-term/commit/3e0683fa6df9d10bef3a0f3885856c18dbc87b2e))
+* **browser:** 讓過期的分頁清單能從原來源重新整理 ([f18f4c0](https://github.com/NickYCLin/lattice-term/commit/f18f4c07c3a5d3b714908f0de360191c249c35ec))
+* **chat:** 增加工作階段側欄篩選 ([fb769b4](https://github.com/NickYCLin/lattice-term/commit/fb769b40f6c610c2d0b08314c281d7f5e8e72618))
+* **chat:** 增加訊息快速複製 ([1e41245](https://github.com/NickYCLin/lattice-term/commit/1e41245305655b75dd5713774034b265228ff3ec))
+* **shell:** 增加命令面板模式 ([f06dd7e](https://github.com/NickYCLin/lattice-term/commit/f06dd7edf26798f7408a0385ffebc668733dd1ec))
+* **shell:** 擴充工作階段命令面板 ([3df1a81](https://github.com/NickYCLin/lattice-term/commit/3df1a810381696541e94f813e206e5f5e9e42e38))
+
+
+### 🛠️ 問題修正
+
+* **browser:** 更新 MCP 的本機分頁連接提示 ([b1f850a](https://github.com/NickYCLin/lattice-term/commit/b1f850adba5fedddca467f4a93402669f015504c))
+* **browser:** 避免鍵鼠輸入擋住解除分享 ([3f4fb44](https://github.com/NickYCLin/lattice-term/commit/3f4fb4431eebfc827dbf9f76c62bc69e3ec7315d))
+* **browser:** 隔離瀏覽器啟動逾時時重試一次 ([e88f2bd](https://github.com/NickYCLin/lattice-term/commit/e88f2bdcf03a15de83c0d7135dcb5706ac8a9bf3))
+* **chat:** 修正瀏覽器輸入與檔案傳輸 ([8da96c3](https://github.com/NickYCLin/lattice-term/commit/8da96c315cdacd5dd8bb2e9bd05129cb2ef9350d))
+* **chat:** 即時同步模型切換標籤 ([e93486b](https://github.com/NickYCLin/lattice-term/commit/e93486b076d9454649d957dfff8ef96f9063d11c))
+* **chat:** 正確勾選預設模型並避免重複啟動工作階段 ([3d941a7](https://github.com/NickYCLin/lattice-term/commit/3d941a7a762800d14920e23f34a6201550841065))
+* **chat:** 避免模型切換失敗或排隊時誤改標籤 ([666ae48](https://github.com/NickYCLin/lattice-term/commit/666ae48d40782cce17896544a3255d058937ca86))
+* **deps-dev:** 更新 js-yaml 至 4.3.3 ([e7f75fa](https://github.com/NickYCLin/lattice-term/commit/e7f75fa3133250cf8d82ed9ab35c70e22148a268))
+* **deps:** 整合六筆依賴更新並修復主分支 CI ([#490](https://github.com/NickYCLin/lattice-term/issues/490)) ([165b5b2](https://github.com/NickYCLin/lattice-term/commit/165b5b28e09000b747c34cbc5bcf32576026bec4))
+* **desktop:** 避免測試版改寫正式版的開機啟動設定 ([2da39dd](https://github.com/NickYCLin/lattice-term/commit/2da39ddf3039dbed62599cb9f778f6c926c7382b))
+
+
+### 🎨 介面與視覺調整
+
+* **chat:** 完善手機輸入工作流 ([14b6121](https://github.com/NickYCLin/lattice-term/commit/14b61213dfdb153aac545372749967b5de8cd902))
+* **chat:** 完善訊息與工作階段細節 ([8eda1dd](https://github.com/NickYCLin/lattice-term/commit/8eda1ddeaf31c286fd13a2be14aacdba732bf1cc))
+* **chat:** 對齊 T3 對話介面層次 ([d9f342a](https://github.com/NickYCLin/lattice-term/commit/d9f342a39ceeb9f4a36c656d2e549d0541aca62f))
+* **chat:** 調整工具面板工作區比例 ([e5a77d4](https://github.com/NickYCLin/lattice-term/commit/e5a77d413662ab5e45b8e24bd58a7b9a9cecccd1))
+
 ## [2026.12.31](https://github.com/NickYCLin/lattice-term/compare/v2026.12.30...v2026.12.31) (2026-12-30)
 
 
