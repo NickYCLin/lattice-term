@@ -15,6 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::Mutex;
+
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const DISCOVERY_TIMEOUT: Duration = STARTUP_TIMEOUT
+    .saturating_mul(2)
+    .saturating_add(Duration::from_secs(10));
+
 struct CdpEndpoint {
     port: u16,
     task: tokio::task::AbortHandle,
@@ -71,6 +77,19 @@ fn executable() -> Result<PathBuf, String> {
         .ok_or("找不到 Chrome 或 Edge，請先安裝其中一種瀏覽器。".into())
 }
 fn launch() -> Result<Browser, String> {
+    retry_startup_timeout(launch_once)
+}
+
+fn retry_startup_timeout<T>(
+    mut attempt: impl FnMut() -> Result<Option<T>, String>,
+) -> Result<T, String> {
+    if let Some(browser) = attempt()? {
+        return Ok(browser);
+    }
+    attempt()?.ok_or_else(|| "瀏覽器啟動逾時。".into())
+}
+
+fn launch_once() -> Result<Option<Browser>, String> {
     let profile = tempfile::Builder::new()
         .prefix("latticeterm-chat-browser-")
         .tempdir()
@@ -105,7 +124,7 @@ fn launch() -> Result<Browser, String> {
         port: 0,
     };
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
+    loop {
         if let Ok(contents) =
             std::fs::read_to_string(browser._profile.path().join("DevToolsActivePort"))
         {
@@ -116,7 +135,7 @@ fn launch() -> Result<Browser, String> {
                 .filter(|port| *port > 0)
             {
                 browser.port = port;
-                return Ok(browser);
+                return Ok(Some(browser));
             }
         }
         if browser
@@ -127,9 +146,12 @@ fn launch() -> Result<Browser, String> {
         {
             return Err("瀏覽器未能啟動；請檢查本機 Chrome／Edge。".into());
         }
-        std::thread::sleep(Duration::from_millis(50));
+        let remaining = STARTUP_TIMEOUT.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return Ok(None);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(50)));
     }
-    Err("瀏覽器啟動逾時。".into())
 }
 pub async fn ensure(id: &str) -> Result<(), String> {
     super::checked_id(id)?;
@@ -191,11 +213,8 @@ pub async fn endpoint(id: &str) -> Result<String, String> {
             let id = thread_id.clone();
             tokio::spawn(async move {
                 let _permit = permit;
-                let _ = tokio::time::timeout(
-                    Duration::from_secs(15),
-                    serve_discovery(stream, &id, port),
-                )
-                .await;
+                let _ = tokio::time::timeout(DISCOVERY_TIMEOUT, serve_discovery(stream, &id, port))
+                    .await;
             });
         }
     });
@@ -910,6 +929,19 @@ async fn verify_canvas(target: Target<'_>, page: &Value, tab: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retry_only_once_on_startup_timeout() {
+        let mut attempts = [Ok(None), Ok(Some(42))].into_iter();
+        assert_eq!(retry_startup_timeout(|| attempts.next().unwrap()), Ok(42));
+        let mut attempts = [Ok(None), Ok(None)].into_iter();
+        assert!(retry_startup_timeout::<u16>(|| attempts.next().unwrap()).is_err());
+        let mut attempts = [Err("spawn failed".to_owned())].into_iter();
+        assert_eq!(
+            retry_startup_timeout::<u16>(|| attempts.next().unwrap()),
+            Err("spawn failed".to_owned())
+        );
+    }
+
     #[tokio::test]
     async fn preview_input_does_not_start_closed_browser() {
         let id = "test-browser-input-without-session";
@@ -934,7 +966,7 @@ mod tests {
             assert!(!registry().lock().await.contains_key(id));
             let version: Value = reqwest::Client::builder()
                 .no_proxy()
-                .timeout(Duration::from_secs(10))
+                .timeout(DISCOVERY_TIMEOUT)
                 .build()
                 .unwrap()
                 .get(format!("{discovery}/json/version/"))
