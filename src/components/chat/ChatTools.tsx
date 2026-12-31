@@ -47,22 +47,22 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const dragged = useRef(false);
   const lastHover = useRef(0);
   const wheelHandler = useRef<(event: WheelEvent) => void>(() => {});
-  const browserInput = useRef<Promise<void>>(Promise.resolve());
-  const pendingInput = useRef(0);
+  const browserInput = useRef({ tail: Promise.resolve(), pending: 0 });
   const previewRevision = useRef(0);
   const browserBusy = useRef(busy); browserBusy.current = busy;
   const mounted = useRef(true); const lock = useRef(false); const frameRef = useRef(frames); frameRef.current = frames;
   useEffect(() => { mounted.current = true; void invoke<{ computer: boolean; isolated: boolean; images: boolean; imageSource?: { proxyId: string; model: string } | null }>("chat_tools_status", { threadId }).then(status => { if (mounted.current) { setIsolated(status.isolated === true); setComputer(status.computer); setConfigured(status.images); if (status.imageSource) { setProxyId(status.imageSource.proxyId); setModel(status.imageSource.model); } } }).catch(() => {}); return () => { mounted.current = false; }; }, [threadId]);
   useEffect(() => { if (isolated !== false) return; const stopComputer = () => { setComputer(false); setFrames(current => ({ ...current, computer: undefined })); void invoke("chat_computer_enable", { threadId, enabled: false }).catch(() => {}); }; window.addEventListener("focus", stopComputer); return () => window.removeEventListener("focus", stopComputer); }, [threadId, isolated]);
-  async function act(action: () => Promise<void>) {
-    if (lock.current || pendingInput.current) return;
+  async function act(action: () => Promise<void>, priority?: "revoke") {
+    if (lock.current || (browserInput.current.pending && !priority)) return;
+    if (priority === "revoke") browserInput.current = { tail: Promise.resolve(), pending: 0 };
     lock.current = true; previewRevision.current++; setWorking(true); setError(""); setNotice("");
     try { await action(); } catch (reason) { if (mounted.current) setError(String(reason)); } finally { lock.current = false; if (mounted.current) setWorking(false); }
   }
   async function command(target: "browser" | "computer", action: string, args: Record<string, unknown> = {}) {
     const tabId = target === "browser" ? frameRef.current.browser?.tabId : undefined;
     const frame = await invoke<Frame>(target === "browser" ? "chat_browser_action" : "chat_computer_action", { threadId, action, args: { tabId, ...(target === "browser" ? { mode: targets.active } : {}), ...args, ...(target === "computer" && action !== "capture" ? { fingerprint: frameRef.current.computer?.fingerprint } : {}) } });
-    if (!mounted.current || !frame) return;
+    if (!mounted.current || !frame || args.inputOnly) return;
     if (frame.notice) setNotice(frame.notice);
     if (target === "browser" || frame.image) setFrames(current => ({ ...current, [target]: frame }));
     if (target === "browser" && ["navigate", "back", "forward", "open", "new_tab", "activate_tab", "close_tab"].includes(action)) setUrlDraft(null);
@@ -72,7 +72,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
     let active = true; let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        if (lock.current || pendingInput.current) return;
+        if (lock.current || browserInput.current.pending) return;
         const revision = previewRevision.current;
         const frame = await invoke<Frame>("chat_browser_action", { threadId, action: "preview", args: {} }).catch(() => null);
         if (!active || !frame || revision !== previewRevision.current) return;
@@ -90,16 +90,17 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
   const url = urlDraft ?? (frames.browser?.url === "about:blank" ? "" : frames.browser?.url ?? "");
   const unavailable = busy || working || (tab === "browser" ? !frame?.tabId : !computer);
   function queueBrowserInput(action: string, args: Record<string, unknown>) {
-    if (lock.current || pendingInput.current >= 64 || !frame?.tabId) return;
+    const queue = browserInput.current;
+    if (lock.current || queue.pending >= 64 || !frame?.tabId) return;
     const tabId = frame.tabId;
-    pendingInput.current++;
+    queue.pending++;
     previewRevision.current++;
-    browserInput.current = browserInput.current.then(async () => {
-      if (!mounted.current || browserBusy.current || frameRef.current.browser?.tabId !== tabId) return;
+    queue.tail = queue.tail.then(async () => {
+      if (queue !== browserInput.current || !mounted.current || browserBusy.current || frameRef.current.browser?.tabId !== tabId) return;
       await command("browser", action, { ...args, tabId, inputOnly: true });
     }).catch(reason => {
-      if (mounted.current) setError(String(reason));
-    }).finally(() => { pendingInput.current--; });
+      if (mounted.current && queue === browserInput.current) setError(String(reason));
+    }).finally(() => { queue.pending--; });
   }
   wheelHandler.current = event => {
     if (event.ctrlKey || event.metaKey || unavailable || !frame || !browserImage) return;
@@ -137,7 +138,7 @@ export function ChatTools({ threadId, directory, busy, assistantTools, browserEn
         dragged.current = true;
         queueBrowserInput("drag", { button: start.button, ...start.modifiers, x: start.x, y: start.y, toX: point.x, toY: point.y });
       }
-    } else if (!event.buttons && !pendingInput.current && performance.now() - lastHover.current >= 150) {
+    } else if (!event.buttons && !browserInput.current.pending && performance.now() - lastHover.current >= 150) {
       lastHover.current = performance.now();
       queueBrowserInput("move", { ...point, ...modifiers(event) });
     }

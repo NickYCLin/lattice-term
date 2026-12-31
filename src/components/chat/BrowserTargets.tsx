@@ -17,7 +17,7 @@ interface Props {
   disabled: boolean;
   working: boolean;
   disconnected: boolean;
-  act: (work: () => Promise<void>) => Promise<void>;
+  act: (work: () => Promise<void>, priority?: "revoke") => Promise<void>;
   onChange: (targets: Targets) => void;
 }
 
@@ -94,7 +94,7 @@ export function BrowserTargets({ threadId, targets, initialLocalPicker, windows,
     onChange(next);
   }
   function change(action: string, mode: Mode, page?: Choice | SharedPage) {
-    void act(() => applyChange(action, mode, page));
+    void act(() => applyChange(action, mode, page), action === "revoke" || action === "disconnect" ? "revoke" : undefined);
   }
   const modes: Mode[] = ["embedded", "local", ...(windows ? ["sandbox" as const] : []), "remote"];
   return <>

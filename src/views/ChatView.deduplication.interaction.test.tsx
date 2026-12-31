@@ -134,6 +134,36 @@ it("keeps browser controls usable during polling and ignores stale preview frame
   }
 });
 
+it.each(["解除分享", "中斷所有分享"])("%s cancels queued keys without waiting for an in-flight key", async label => {
+  const restore = installFakeStorage();
+  const host = installHostDom();
+  const root = createRoot(host as unknown as Element);
+  const route = { active: "local", available: ["embedded", "local"], tabId: "A", pages: [{ mode: "local", tabId: "A", label: "Example" }] };
+  let finish!: () => void;
+  const key = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  vi.mocked(invoke).mockImplementation(async (_name, args) => {
+    if (!args || !("action" in args)) return null;
+    if (args.action === "preview") return { route, image: "preview", tabId: "A", width: 800, height: 600 };
+    if (args.action === "key") return key();
+    return { active: "embedded", available: ["embedded"] };
+  });
+  try {
+    await act(async () => root.render(<I18nProvider locale="zh-TW"><ChatTools threadId="t1" directory="" busy={false} assistantTools browserEnabled onClose={() => {}} /></I18nProvider>));
+    const screen = allNodes(host).find(node => node.tagName === "IMG")!;
+    await act(async () => {
+      for (const value of ["Enter", "Tab"]) props(screen).onKeyDown({ key: value, stopPropagation: vi.fn(), nativeEvent: {}, preventDefault: vi.fn() });
+    });
+    expect(key).toHaveBeenCalledTimes(1);
+    await act(async () => props(allNodes(host).find(node => node.tagName === "BUTTON" && node.textContent === label)!).onClick());
+    expect(invoke).toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: label === "解除分享" ? "revoke" : "disconnect" }));
+    await act(async () => finish());
+    expect(key).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
 it("refreshes expired choices without granting the remaining tab or attaching after close", async () => {
   const restore = installFakeStorage();
   const host = installHostDom();
