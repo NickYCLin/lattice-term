@@ -979,6 +979,35 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
       },
     );
 
+    if (chatRuntime) {
+      const recentThreads = chatRuntime.chat.threads.filter(thread => !thread.shelvedAt).slice(0, 8);
+      for (const thread of recentThreads) {
+        entries.push({
+          id: `thread:${thread.id}`,
+          label: thread.title || t("chat.untitled"),
+          hint: thread.workingDirectory || thread.definitionId,
+          group: t("palette.group.recent"),
+          run: () => {
+            setView("chat");
+            chatRuntime.chat.setActiveThreadId(thread.id);
+          },
+        });
+      }
+    }
+
+    for (const session of agents.sessions.filter(session => !session.closedReason).slice(0, 8)) {
+      entries.push({
+        id: `session:${session.sessionId}`,
+        label: session.groupLabel || session.label,
+        hint: session.workingDirectory || session.definitionId,
+        group: t("palette.group.sessions"),
+        run: () => {
+          setActiveSessionId(session.sessionId);
+          setView("terminal");
+        },
+      });
+    }
+
     if (profiles.length === 0) {
       entries.push({
         id: "action:samples",
@@ -1053,6 +1082,8 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
     loadSamples,
     toggleResourceSidebar,
     visibleNavigation,
+    agents.sessions,
+    chatRuntime,
   ]);
 
   // Global shortcuts. Anything typed into a field is left alone.
@@ -1069,6 +1100,12 @@ function Workspace({ preferences, update, activeTheme, runtime }: PreferencesVal
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (!event.repeat) setPaletteOpen((open) => !open);
+        return;
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        if (!event.repeat) setPaletteOpen(true);
         return;
       }
 

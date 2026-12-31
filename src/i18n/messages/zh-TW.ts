@@ -1134,6 +1134,8 @@ export const zhTW = {
   "palette.group.navigate": "前往",
   "palette.group.actions": "操作",
   "palette.group.appearance": "外觀",
+  "palette.group.recent": "最近對話",
+  "palette.group.sessions": "工作階段",
   "palette.goTo": "前往{name}",
   "palette.command.add": "新增連線",
   "palette.command.addHint": "開啟新增連線表單",

@@ -1154,6 +1154,8 @@ export const en: Messages = {
   "palette.group.navigate": "Go to",
   "palette.group.actions": "Actions",
   "palette.group.appearance": "Appearance",
+  "palette.group.recent": "Recent conversations",
+  "palette.group.sessions": "Sessions",
   "palette.goTo": "Go to {name}",
   "palette.command.add": "Add connection",
   "palette.command.addHint": "Open the new connection form",
