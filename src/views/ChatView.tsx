@@ -149,6 +149,7 @@ import {
   FolderIcon,
   ImageFileIcon,
   PlusIcon,
+  SearchIcon,
   StopIcon,
 } from "../components/icons";
 
@@ -217,6 +218,7 @@ export function ChatView({
   onSelectWorkspaceSession?: (id: string | null) => void;
 }) {
   const { t, tag } = useI18n();
+  const [sidebarQuery, setSidebarQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<ChatThread | null>(null);
   const [hiddenNative, setHiddenNative] = useState<LocalConversation | null>(null);
   const [nativeVisibilityError, setNativeVisibilityError] = useState(false);
@@ -284,6 +286,17 @@ export function ChatView({
     title: conversationDisplayName(names.names, nameTargets.thread(thread), thread.title) })), [chat.threads, names.names, nameTargets]);
   const namedHistory = useMemo(() => (nativeHistory?.entries ?? []).map(entry => ({ ...entry,
     title: conversationDisplayName(names.names, nameTargets.native(entry), entry.title) })), [nativeHistory?.entries, names.names, nameTargets]);
+  const sidebarFilter = sidebarQuery.trim().toLocaleLowerCase();
+  const filteredThreads = useMemo(() => {
+    if (!sidebarFilter) return namedThreads;
+    return namedThreads.filter(thread => [thread.title, thread.workingDirectory, agents.catalog.find(definition => definition.id === thread.definitionId)?.label ?? thread.definitionId]
+      .some(value => value.toLocaleLowerCase().includes(sidebarFilter)));
+  }, [namedThreads, sidebarFilter, agents.catalog]);
+  const filteredHistory = useMemo(() => {
+    if (!sidebarFilter) return namedHistory;
+    return namedHistory.filter(entry => [entry.title, entry.workingDirectory]
+      .some(value => value.toLocaleLowerCase().includes(sidebarFilter)));
+  }, [namedHistory, sidebarFilter]);
   async function renameConversation(keys: readonly string[], current: string) {
     const name = await dialogs.prompt({ title: t("chat.rename"), label: t("chat.rename.name"), initialValue: current,
       confirmLabel: t("common.save"), cancelLabel: t("common.cancel") });
@@ -293,8 +306,8 @@ export function ChatView({
   }
   const { workspace, listedThreads } = useMemo(
     () => {
-      const projection = chatConversationSidebar({ directoryKey: projectIdentity.key, sessions: agents.sessions, definitions: agents.catalog, threads: namedThreads,
-        history: namedHistory, profiles: nativeHistory?.profiles ?? accountProfiles,
+      const projection = chatConversationSidebar({ directoryKey: projectIdentity.key, sessions: sidebarFilter ? [] : agents.sessions, definitions: agents.catalog, threads: filteredThreads,
+        history: filteredHistory, profiles: nativeHistory?.profiles ?? accountProfiles,
         proxies, generalProjectLabel: t("terminal.projects.generalChat"), projectFilter: null });
       const sessions = new Map(agents.sessions.map(session => [session.sessionId, session]));
       for (const leaf of projection.workspace.sessions.values()) {
@@ -303,7 +316,7 @@ export function ChatView({
       }
       return projection;
     },
-    [agents.catalog, agents.sessions, namedThreads, namedHistory, nativeHistory?.profiles, accountProfiles, proxies, t, names.names, nameTargets, projectIdentity],
+    [agents.catalog, agents.sessions, filteredThreads, filteredHistory, nativeHistory?.profiles, accountProfiles, proxies, t, names.names, nameTargets, projectIdentity, sidebarFilter],
   );
   const nativeConversations = useNativeConversationList({ chat, projectFilter: null,
     onBeforeOpen: () => setSharedLayout(current => chatSidebarLayout(current, chat.threads, workspace.nodes)),
@@ -490,6 +503,10 @@ export function ChatView({
       <aside className="chat-threads">
         {renameError && <Callout tone="warn">{renameError}</Callout>}
         <div className="chat-threads__header">
+          <div className="chat-threads__title-row">
+            <strong>{t(mode === "automations" ? "automation.title" : "chat.title")}</strong>
+            <span className="chat-threads__shortcut">⌘K</span>
+          </div>
           <div className="chat-composer__actions">
             {mode === "threads" && (
               <button
@@ -518,6 +535,13 @@ export function ChatView({
             </button>
           </div>
         </div>
+        {mode === "threads" && (
+          <label className="chat-threads__search">
+            <SearchIcon aria-hidden="true" />
+            <input value={sidebarQuery} onChange={event => setSidebarQuery(event.target.value)} placeholder={t("chat.nav.filter")} aria-label={t("chat.nav.filter")} spellCheck={false} />
+            {sidebarQuery && <button type="button" onClick={() => setSidebarQuery("")} aria-label={t("common.cancel")}><CloseIcon aria-hidden="true" /></button>}
+          </label>
+        )}
         {mode === "threads" && pins.some(id => namedThreads.some(thread => thread.id === id) || agents.sessions.some(session => `session:${session.sessionId}` === id)) && <nav className="chat-pins" aria-label={t("chat.nav.pinned")}>
           <h4>{t("chat.nav.pinned")}</h4>{pins.map(id => {
             const session = agents.sessions.find(session => `session:${session.sessionId}` === id);
@@ -559,7 +583,7 @@ export function ChatView({
             <ChatThreadTree
               layout={sidebarLayout}
               threads={listedThreads}
-              workspace={workspace}
+              workspace={sidebarFilter ? undefined : workspace}
               activeThreadId={selectedSessionId ? null : chat.activeThreadId}
               activeSessionId={selectedSessionId}
               onSelectThread={selectThread}
