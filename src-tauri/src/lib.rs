@@ -1604,23 +1604,37 @@ async fn agent_edit_queued_prompt(
     }
 }
 
+fn check_autostart_access(identifier: &str) -> Result<(), String> {
+    if identifier.ends_with(".preview") {
+        return Err("Autostart is unavailable in preview builds.".into());
+    }
+    Ok(())
+}
+
 /// Whether the background service starts by itself when the user logs in.
 #[tauri::command]
-async fn agent_daemon_autostart_enabled() -> bool {
+async fn agent_daemon_autostart_enabled(app: AppHandle) -> bool {
+    if check_autostart_access(&app.config().identifier).is_err() {
+        return false;
+    }
     tauri::async_runtime::spawn_blocking(crate::agent_daemon::autostart::enabled)
         .await
         .unwrap_or(false)
 }
 
 #[tauri::command]
-async fn desktop_autostart_enabled() -> Result<bool, String> {
+async fn desktop_autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    if check_autostart_access(&app.config().identifier).is_err() {
+        return Ok(false);
+    }
     tauri::async_runtime::spawn_blocking(crate::desktop_autostart::enabled)
         .await
         .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-async fn desktop_set_autostart(enabled: bool) -> Result<(), String> {
+async fn desktop_set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    check_autostart_access(&app.config().identifier)?;
     tauri::async_runtime::spawn_blocking(move || crate::desktop_autostart::set(enabled))
         .await
         .map_err(|error| error.to_string())?
@@ -1630,6 +1644,7 @@ async fn desktop_set_autostart(enabled: bool) -> Result<(), String> {
 /// schedules keep running after a reboot without opening the window first.
 #[tauri::command]
 async fn agent_daemon_set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    check_autostart_access(&app.config().identifier)?;
     let data_dir = app
         .path()
         .app_data_dir()
@@ -6599,7 +6614,7 @@ pub fn run() {
             let _ = crate::durable_file::cleanup_private_tombstones(&dir);
             // A login entry the user turned on follows the executable if the
             // app moved or updated; it is never created here.
-            {
+            if check_autostart_access(&app.config().identifier).is_ok() {
                 let dir = dir.clone();
                 std::thread::spawn(move || {
                     crate::agent_daemon::autostart::refresh(&dir);
@@ -7101,6 +7116,12 @@ mod tests {
         Protocol,
     };
     use crate::storage::{InMemoryStorage, Storage};
+
+    #[test]
+    fn autostart_access_excludes_preview_builds() {
+        assert!(super::check_autostart_access("io.github.nickyclin.latticeterm").is_ok());
+        assert!(super::check_autostart_access("io.github.nickyclin.latticeterm.preview").is_err());
+    }
 
     #[test]
     fn mcp_share_response_preserves_the_daemons_grants_and_activity() {
