@@ -49,7 +49,13 @@ export function BrowserTargets({ threadId, targets, initialLocalPicker, windows,
       setChoices([]);
       setConnecting(true);
       try {
-        setChoices(await call<Choice[]>("discover", { mode: editing, ...source }));
+        const pages = await call<Choice[]>("discover", { mode: editing, ...source });
+        const [onlyPage] = pages;
+        if (editing === "local" && "product" in source && pages.length === 1 && onlyPage) {
+          await applyChange("attach", "local", onlyPage);
+        } else {
+          setChoices(pages);
+        }
       } finally {
         setConnecting(false);
       }
@@ -69,12 +75,13 @@ export function BrowserTargets({ threadId, targets, initialLocalPicker, windows,
       setChoices(await call<Choice[]>("rediscover", { mode: page.mode, tabId: page.tabId, ...(replace ? { replace: true } : {}) }));
     });
   }
+  async function applyChange(action: string, mode: Mode, page?: Choice | SharedPage) {
+    const next = await call<Targets>(action, page && "id" in page ? { mode, tabId: page.id, url: page.url } : page ? { mode, tabId: page.tabId } : { mode });
+    reset(null);
+    onChange(next);
+  }
   function change(action: string, mode: Mode, page?: Choice | SharedPage) {
-    void act(async () => {
-      const next = await call<Targets>(action, page && "id" in page ? { mode, tabId: page.id, url: page.url } : page ? { mode, tabId: page.tabId } : { mode });
-      reset(null);
-      onChange(next);
-    });
+    void act(() => applyChange(action, mode, page));
   }
   const modes: Mode[] = ["embedded", "local", ...(windows ? ["sandbox" as const] : []), "remote"];
   return <>
@@ -122,7 +129,7 @@ export function BrowserTargets({ threadId, targets, initialLocalPicker, windows,
       </form>
       {(connecting || choices.length > 0) && <p role="status" className="chat-settings__hint">{t(connecting ? "chat.targets.connecting" : "chat.targets.ready")}</p>}
       {choices.map(page => <button key={page.id} type="button" className="button button--ghost button--sm" disabled={disabled}
-        title={page.url} onClick={() => change("attach", editing, page)}>{t("chat.targets.share")} · {new URL(page.url).host || page.url} · {(page.title || "").slice(0, 45)}</button>)}
+        title={page.url} onClick={() => change("attach", editing, page)}>{editing === "remote" && `${t("chat.targets.share")} · `}{new URL(page.url).host || page.url}{page.title && ` · ${page.title.slice(0, 45)}`}</button>)}
     </>}
   </>;
 }

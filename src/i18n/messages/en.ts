@@ -3444,7 +3444,7 @@ export const en: Messages = {
   "chat.targets.share": "Share tab",
   "chat.targets.disconnect": "Disconnect all",
   "chat.targets.capture": "Capture sandbox",
-  "chat.targets.localHint": "Chrome: allow debugging at chrome://inspect/#remote-debugging, then click Chrome. For a debugging-enabled Edge session, click Edge or enter its port. Alternatively start with --remote-debugging-port=9222 --user-data-dir=dedicated-directory and enter 9222.",
+  "chat.targets.localHint": "Click Chrome or Edge to share its only available tab with this conversation. If there are several, click the tab you want to share. For Chrome, allow debugging at chrome://inspect/#remote-debugging. Alternatively start with --remote-debugging-port=9222 --user-data-dir=dedicated-directory, enter 9222, and choose a tab.",
   "chat.targets.tunnel": "Choose a direct SSH host with a verified fingerprint and saved password to reach remote 127.0.0.1:9222, or enter the local port of an existing tunnel.",
   "chat.targets.connecting": "Connecting. Check the browser for a permission prompt.",
   "chat.targets.ready": "Connected. Choose a tab to share within two minutes.",

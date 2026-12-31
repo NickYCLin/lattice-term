@@ -146,7 +146,9 @@ it("shares only a selected browser tab and restores embedded controls on disconn
       if (args.action === "history") return [{ time: 1000, action: "type", assistant: true, ok: false }];
       if (args.action === "clear_history") return [];
       if (args.action === "ssh_profiles") return [{ id: "fixture", name: "Demo", group: "Lab" }];
-      if (args.action === "discover") return [page];
+      if (args.action === "discover") return (args.args as { product?: string }).product === "edge"
+        ? [page, { ...page, id: "B", title: "Other" }]
+        : [page];
       if (args.action === "preview") return { image: "preview", tabId: "A", width: 800, height: 600 };
       if (args.action === "screenshot") return { image: "sandbox", tabId: "edge-tab", width: 800, height: 600 };
       if (args.action === "attach" && "args" in args && (args.args as { mode: string }).mode === "sandbox") return { active: "sandbox", available: ["embedded", "sandbox"] };
@@ -176,10 +178,22 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     await click("SSH · Lab / Demo");
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "discover", args: { mode: "remote", profileId: "fixture" } });
     expect(props(button("內建"))["aria-pressed"]).toBe(true);
+    expect(button("分享此分頁")).toBeDefined();
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: "attach" }));
     await click("本機");
-    await click("Chrome");
+    await click("Edge");
     expect(props(button("內建"))["aria-pressed"]).toBe(true);
-    await click("分享此分頁");
+    expect(button("example.org · Example")).toBeDefined();
+    expect(button("example.org · Other")).toBeDefined();
+    expect(button("分享此分頁")).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalledWith("chat_browser_action", expect.objectContaining({ action: "attach" }));
+    vi.useFakeTimers();
+    try {
+      await click("Chrome");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "attach", args: { mode: "local", tabId: page.id, url: page.url } });
     expect(props(button("本機"))["aria-pressed"]).toBe(true);
     expect(props(button("將分頁移到前景")).disabled).toBe(false);
@@ -188,7 +202,7 @@ it("shares only a selected browser tab and restores embedded controls on disconn
     expect(button("＋")).toBeUndefined();
     await click("再分享分頁");
     expect(invoke).toHaveBeenCalledWith("chat_browser_action", { threadId: "t1", action: "rediscover", args: { mode: "local", tabId: "A" } });
-    await click("分享此分頁");
+    await click("example.org · Other");
     expect(props(button("本機 · Other"))["aria-pressed"]).toBe(true);
     expect(props(button("本機 · Example"))["aria-pressed"]).toBe(false);
     await click("解除分享");
